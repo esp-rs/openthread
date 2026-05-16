@@ -46,6 +46,8 @@ use sys::{
 
 pub use rand_core::CryptoRng as OtRng;
 
+#[cfg(feature = "coap")]
+pub use coap::*;
 pub use dataset::*;
 #[cfg(feature = "dns-client")]
 pub use dns::*;
@@ -69,6 +71,8 @@ pub(crate) mod fmt;
 
 #[cfg(feature = "cli")]
 mod cli;
+#[cfg(feature = "coap")]
+mod coap;
 mod dataset;
 #[cfg(feature = "dns-client")]
 mod dns;
@@ -178,6 +182,8 @@ pub struct OpenThread<'a> {
     srp_state: Option<&'a RefCell<OtSrpState<'a>>>,
     #[cfg(feature = "tcp")]
     tcp_state: Option<&'a RefCell<OtTcpState<'a>>>,
+    #[cfg(feature = "coap")]
+    coap_state: Option<&'a RefCell<OtCoapState<'a>>>,
 }
 
 impl<'a> OpenThread<'a> {
@@ -333,6 +339,8 @@ impl<'a> OpenThread<'a> {
             srp_state: options.srp,
             #[cfg(feature = "tcp")]
             tcp_state: options.tcp,
+            #[cfg(feature = "coap")]
+            coap_state: None,
         };
 
         this.init()?;
@@ -2275,6 +2283,8 @@ impl Clone for OpenThread<'_> {
             srp_state: self.srp_state,
             #[cfg(feature = "tcp")]
             tcp_state: self.tcp_state,
+            #[cfg(feature = "coap")]
+            coap_state: self.coap_state,
         }
     }
 }
@@ -2934,6 +2944,9 @@ struct OtActiveState<'a> {
     /// The activated `OtTcpState` instance.
     #[cfg(feature = "tcp")]
     tcp: Option<RefMut<'a, OtTcpState<'a>>>,
+    /// The activated `OtCoapState` instance.
+    #[cfg(feature = "coap")]
+    coap: Option<RefMut<'a, OtCoapState<'a>>>,
 }
 
 #[allow(clippy::needless_lifetimes)]
@@ -2977,6 +2990,20 @@ impl<'a> OtActiveState<'a> {
             .ok_or(OtError::new(crate::sys::otError_OT_ERROR_FAILED))?;
 
         Ok(tcp)
+    }
+
+    /// A utility to get a reference to the CoAP state
+    ///
+    /// This method will return an error if the `OpenThread` instance was not
+    /// initialized with CoAP resources.
+    #[cfg(feature = "coap")]
+    pub(crate) fn coap(&mut self) -> Result<&mut OtCoapState<'a>, OtError> {
+        let coap = self
+            .coap
+            .as_mut()
+            .ok_or(OtError::new(crate::sys::otError_OT_ERROR_FAILED))?;
+
+        Ok(coap)
     }
 }
 
@@ -3027,6 +3054,8 @@ impl<'a> OtContext<'a> {
             srp: ot.srp_state.map(|s| s.borrow_mut()),
             #[cfg(feature = "tcp")]
             tcp: ot.tcp_state.map(|t| t.borrow_mut()),
+            #[cfg(feature = "coap")]
+            coap: ot.coap_state.map(|c| c.borrow_mut()),
         };
 
         // Needed so that we convert from the fake `'static` lifetime in `OT_ACTIVE_STATE` to the actual `'a` lifetime of `ot`
