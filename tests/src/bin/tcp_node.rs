@@ -6,16 +6,24 @@
 //!   each client sends until the client ends its stream. Prints
 //!   `LISTENING <address>` once it accepts, and `ECHOED <bytes>` per client.
 //! - `tcp_node <node id> client <address> <port> <bytes>`: joins the network,
-//!   sends `<bytes>` bytes to the server while reading the echo, and prints
-//!   `OK <bytes>` once the echo matched and the connection is closed, or
+//!   sends `<bytes>` bytes to the server while another task reads the echo, and
+//!   prints `OK <bytes>` once the echo matched and the connection is closed, or
 //!   `FAIL <reason>` and exits with 1.
+//!
+//! The nodes use the sockets through `embedded-io-async`'s `Read` and `Write`; the
+//! client's two tasks share the socket as `&TcpSocket`.
 //!
 //! The node keeps running after its work is done; the test ends it.
 
+use core::future::{poll_fn, Future};
 use core::net::{Ipv6Addr, SocketAddrV6};
+use core::pin::pin;
 
 use embassy_executor::Spawner;
-use embassy_futures::join::join;
+use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
+use embassy_sync::signal::Signal;
+
+use embedded_io_async::{Read, Write};
 
 use log::info;
 
@@ -42,6 +50,23 @@ const DATASET: &str = "000300001901020fd80208b566147d38e384200e080000639c5d67a3b
 /// The period of the payload pattern; it does not divide the buffer sizes, so
 /// misordered data shows.
 const PATTERN_PERIOD: usize = 251;
+
+/// How often a client task may be polled per `read` or `write` call, plus
+/// `EXTRA_POLLS`. Tasks that keep waking each other are polled far more.
+const POLLS_PER_CALL: usize = 4;
+
+/// See `POLLS_PER_CALL`.
+const EXTRA_POLLS: usize = 32;
+
+/// What a client task moved, and how often it was polled for it.
+struct Counted {
+    /// The bytes moved.
+    bytes: usize,
+    /// The `read` or `write` calls.
+    calls: usize,
+    /// How often the task was polled.
+    polls: usize,
+}
 
 /// What the node does.
 enum Role {
@@ -136,7 +161,7 @@ async fn main_task(spawner: Spawner, node_id: u16, role: Role) {
 
     let result = match role {
         Role::Server { port } => serve(ot, port).await,
-        Role::Client { server, len } => run_client(ot, server, len).await,
+        Role::Client { server, len } => run_client(spawner, ot, server, len).await,
     };
 
     if let Err(err) = result {
@@ -170,18 +195,18 @@ async fn serve(ot: OpenThread<'_>, port: u16) -> Result<(), OtError> {
     let mut buf = [0; 512];
 
     loop {
-        let (socket, peer) = listener.accept().await?;
+        let (mut socket, peer) = listener.accept().await?;
         info!("Accepted a connection from {peer}");
 
         let mut total = 0;
 
         loop {
-            let len = socket.read(&mut buf).await?;
+            let len = Read::read(&mut socket, &mut buf).await?;
             if len == 0 {
                 break;
             }
 
-            write_all(&socket, &buf[..len]).await?;
+            socket.write_all(&buf[..len]).await?;
             total += len;
         }
 
@@ -191,76 +216,125 @@ async fn serve(ot: OpenThread<'_>, port: u16) -> Result<(), OtError> {
     }
 }
 
-/// Send `len` bytes to `server` while reading the echo, and check it.
-async fn run_client(ot: OpenThread<'_>, server: SocketAddrV6, len: usize) -> Result<(), OtError> {
+/// Send `len` bytes to `server` while another task reads the echo, and check it.
+///
+/// Also check that the two tasks do not keep waking each other.
+async fn run_client(
+    spawner: Spawner,
+    ot: OpenThread<'static>,
+    server: SocketAddrV6,
+    len: usize,
+) -> Result<(), OtError> {
+    static SOCKET: StaticCell<TcpSocket<'static>> = StaticCell::new();
+    static RECEIVED: Signal<CriticalSectionRawMutex, Result<Counted, OtError>> = Signal::new();
+
     wait_attached(&ot).await;
 
-    let socket = TcpSocket::connect(ot, &server).await?;
+    let socket = &*SOCKET.init(TcpSocket::connect(ot, &server).await?);
     info!("Connected to {server}");
 
-    let send = async {
-        let mut chunk = [0; 300];
-        let mut sent = 0;
+    spawner.spawn(receive_task(socket, &RECEIVED).unwrap());
 
-        while sent < len {
-            let chunk_len = chunk.len().min(len - sent);
-            for (index, byte) in chunk[..chunk_len].iter_mut().enumerate() {
-                *byte = pattern(sent + index);
-            }
-
-            write_all(&socket, &chunk[..chunk_len]).await?;
-            sent += chunk_len;
-        }
-
-        socket.flush().await?;
-        socket.send_end_of_stream()
+    let (calls, polls) = count_polls(send(socket, len)).await;
+    let sent = Counted {
+        bytes: len,
+        calls: calls?,
+        polls,
     };
 
-    let receive = async {
-        let mut buf = [0; 512];
-        let mut received = 0;
+    let received = RECEIVED.wait().await?;
 
-        loop {
-            let read = socket.read(&mut buf).await?;
-            if read == 0 {
-                break Ok::<_, OtError>(received);
-            }
-
-            for (index, byte) in buf[..read].iter().enumerate() {
-                if *byte != pattern(received + index) {
-                    println!("FAIL the echo differs at byte {}", received + index);
-                    std::process::exit(1);
-                }
-            }
-
-            received += read;
-        }
-    };
-
-    let (sent, received) = join(send, receive).await;
-    sent?;
-    let received = received?;
-
-    if received != len {
-        println!("FAIL the echo has {received} bytes rather than {len}");
+    if received.bytes != len {
+        println!(
+            "FAIL the echo has {} bytes rather than {len}",
+            received.bytes
+        );
         std::process::exit(1);
+    }
+
+    for (task, counted) in [("sending", &sent), ("receiving", &received)] {
+        info!(
+            "The {task} task was polled {} times for {} calls",
+            counted.polls, counted.calls
+        );
+
+        if counted.polls > POLLS_PER_CALL * counted.calls + EXTRA_POLLS {
+            println!(
+                "FAIL the {task} task was polled {} times for {} calls",
+                counted.polls, counted.calls
+            );
+            std::process::exit(1);
+        }
     }
 
     socket.close().await?;
 
-    println!("OK {received}");
+    println!("OK {}", received.bytes);
 
     Ok(())
 }
 
-/// Write all of `data`.
-async fn write_all(socket: &TcpSocket<'_>, mut data: &[u8]) -> Result<(), OtError> {
-    while !data.is_empty() {
-        let written = socket.write(data).await?;
-        data = &data[written..];
+/// Write `len` bytes of the pattern to `socket`, then end the stream.
+///
+/// Returns the number of `write` and `flush` calls.
+async fn send(mut socket: &TcpSocket<'_>, len: usize) -> Result<usize, OtError> {
+    let mut chunk = [0; 300];
+    let mut sent = 0;
+    let mut calls = 0;
+
+    while sent < len {
+        let chunk_len = chunk.len().min(len - sent);
+        for (index, byte) in chunk[..chunk_len].iter_mut().enumerate() {
+            *byte = pattern(sent + index);
+        }
+
+        sent += Write::write(&mut socket, &chunk[..chunk_len]).await?;
+        calls += 1;
     }
 
-    Ok(())
+    Write::flush(&mut socket).await?;
+    socket.send_end_of_stream()?;
+
+    Ok(calls + 1)
+}
+
+/// Read the echo from `socket` until the peer ends its stream, and check it.
+async fn receive(mut socket: &TcpSocket<'_>) -> Result<(usize, usize), OtError> {
+    let mut buf = [0; 512];
+    let mut received = 0;
+    let mut calls = 0;
+
+    loop {
+        let read = Read::read(&mut socket, &mut buf).await?;
+        calls += 1;
+
+        if read == 0 {
+            break Ok((received, calls));
+        }
+
+        for (index, byte) in buf[..read].iter().enumerate() {
+            if *byte != pattern(received + index) {
+                println!("FAIL the echo differs at byte {}", received + index);
+                std::process::exit(1);
+            }
+        }
+
+        received += read;
+    }
+}
+
+/// Run `fut` and count how often it is polled.
+async fn count_polls<F: Future>(fut: F) -> (F::Output, usize) {
+    let mut fut = pin!(fut);
+    let mut polls = 0;
+
+    let output = poll_fn(|cx| {
+        polls += 1;
+        fut.as_mut().poll(cx)
+    })
+    .await;
+
+    (output, polls)
 }
 
 /// Wait until the node is attached to the network.
@@ -298,6 +372,20 @@ fn ml_eid(ot: &OpenThread<'_>) -> Option<Ipv6Addr> {
 /// The payload byte at `offset`.
 fn pattern(offset: usize) -> u8 {
     (offset % PATTERN_PERIOD) as u8
+}
+
+#[embassy_executor::task]
+async fn receive_task(
+    socket: &'static TcpSocket<'static>,
+    received: &'static Signal<CriticalSectionRawMutex, Result<Counted, OtError>>,
+) {
+    let (result, polls) = count_polls(receive(socket)).await;
+
+    received.signal(result.map(|(bytes, calls)| Counted {
+        bytes,
+        calls,
+        polls,
+    }));
 }
 
 #[embassy_executor::task]

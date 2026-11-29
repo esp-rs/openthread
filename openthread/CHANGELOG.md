@@ -7,7 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 * Breaking: `OpenThread::new_with` with an `OtOptions` replaces `new_with_udp`, `new_with_srp` and `new_with_udp_srp`
-* New: native TCP sockets with the `tcp` feature: `TcpSocket`, `TcpListener` and `OtTcpResources`
+* New: native TCP sockets with the `tcp` feature: `TcpSocket`, `TcpListener` and `OtTcpResources`; `TcpSocket` and `&TcpSocket` implement `embedded-io-async`'s `Read` and `Write`
+* New: `OtError` implements `embedded-io-async`'s `Error`; `embedded-io-async` is no longer an optional dependency
 
 ## [0.5.0] - 2026-11-27
 * Breaking: the `mbedtls-rs-sys` feature uses mbedtls-rs-sys v0.4

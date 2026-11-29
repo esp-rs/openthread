@@ -89,6 +89,8 @@ openthread = { path = "../openthread", default-features = false, features = [
     "tcp",
 ] }
 embassy-sync = "0.8"
+# `tcp_node` uses the sockets through these traits
+embedded-io-async = "0.7"
 
 [[bin]]
 path = "./src/bin/cli_node.rs"

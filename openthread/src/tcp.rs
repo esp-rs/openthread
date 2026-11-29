@@ -2,7 +2,7 @@
 
 use core::cell::RefCell;
 use core::ffi::c_void;
-use core::future::poll_fn;
+use core::future::{poll_fn, Future};
 use core::mem::MaybeUninit;
 use core::net::SocketAddrV6;
 use core::task::{Context, Poll};
@@ -36,10 +36,16 @@ use crate::{ot, to_ot_addr, to_sock_addr, Bytes, OpenThread, OtContext, OtError}
 /// Dropping the socket resets the connection, unless it is closed already: call
 /// [`TcpSocket::close`] first to close it gracefully.
 ///
+/// Both `TcpSocket` and `&TcpSocket` implement `embedded-io-async`'s `Read` and `Write`,
+/// so one task can read while another task writes, each with its own `&TcpSocket`.
+/// Reading and writing are cancel-safe: a dropped `read` or `write` future has moved no data.
+///
 /// NOTE:
-/// Reading and writing each use a single waker registration, so at any time only one task
-/// should read and one task should write. More tasks will not panic, but will keep
-/// re-registering their wakers, thus keeping the CPU constantly busy.
+/// Reading ([`TcpSocket::read`], [`TcpSocket::wait_read_available`] and [`TcpSocket::close`])
+/// and writing ([`TcpSocket::write`] and [`TcpSocket::flush`]) each have their own waker
+/// registration, so a reading task and a writing task do not disturb each other. Two tasks
+/// on the same side will not panic, but will keep re-registering their wakers, thus keeping
+/// the CPU constantly busy.
 pub struct TcpSocket<'a> {
     /// The OpenThread stack that the socket is associated with.
     ot: OpenThread<'a>,
@@ -440,6 +446,46 @@ impl Drop for TcpSocket<'_> {
         }));
 
         ctx.taken = false;
+    }
+}
+
+impl embedded_io_async::ErrorType for TcpSocket<'_> {
+    type Error = OtError;
+}
+
+impl embedded_io_async::Read for TcpSocket<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>> {
+        TcpSocket::read(self, buf)
+    }
+}
+
+impl embedded_io_async::Write for TcpSocket<'_> {
+    fn write(&mut self, buf: &[u8]) -> impl Future<Output = Result<usize, Self::Error>> {
+        TcpSocket::write(self, buf)
+    }
+
+    fn flush(&mut self) -> impl Future<Output = Result<(), Self::Error>> {
+        TcpSocket::flush(self)
+    }
+}
+
+impl embedded_io_async::ErrorType for &TcpSocket<'_> {
+    type Error = OtError;
+}
+
+impl embedded_io_async::Read for &TcpSocket<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> impl Future<Output = Result<usize, Self::Error>> {
+        TcpSocket::read(self, buf)
+    }
+}
+
+impl embedded_io_async::Write for &TcpSocket<'_> {
+    fn write(&mut self, buf: &[u8]) -> impl Future<Output = Result<usize, Self::Error>> {
+        TcpSocket::write(self, buf)
+    }
+
+    fn flush(&mut self) -> impl Future<Output = Result<(), Self::Error>> {
+        TcpSocket::flush(self)
     }
 }
 

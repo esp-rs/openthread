@@ -138,6 +138,23 @@ impl Display for OtError {
 
 impl core::error::Error for OtError {}
 
+impl embedded_io_async::Error for OtError {
+    fn kind(&self) -> embedded_io_async::ErrorKind {
+        use embedded_io_async::ErrorKind;
+
+        match self.0 {
+            sys::otError_OT_ERROR_NO_BUFS => ErrorKind::OutOfMemory,
+            sys::otError_OT_ERROR_INVALID_ARGS => ErrorKind::InvalidInput,
+            sys::otError_OT_ERROR_NOT_IMPLEMENTED => ErrorKind::Unsupported,
+            // How the TCP sockets report a refused, reset or timed out connection
+            sys::otError_OT_ERROR_REJECTED => ErrorKind::ConnectionRefused,
+            sys::otError_OT_ERROR_ABORT => ErrorKind::ConnectionReset,
+            sys::otError_OT_ERROR_RESPONSE_TIMEOUT => ErrorKind::TimedOut,
+            _ => ErrorKind::Other,
+        }
+    }
+}
+
 /// An extension trait for converting a `Result<(), OtError>` to a raw `otError` OpenThread error code.
 pub trait IntoOtCode {
     /// Convert the `Result<(), OtError>` to a raw `otError` OpenThread error code.
