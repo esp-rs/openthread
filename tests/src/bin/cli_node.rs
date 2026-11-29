@@ -34,6 +34,8 @@ use embassy_sync::channel::Channel;
 
 use log::info;
 
+use nix::sys::termios::{tcgetattr, tcsetattr, OutputFlags, SetArg};
+
 use openthread::{OpenThread, OtResources, Radio};
 
 use openthread_tests::executor::{self, Mode};
@@ -86,6 +88,14 @@ fn main() {
         }
     }
 
+    // Like the upstream simulation nodes, turn off the output processing of a
+    // terminal, so that the CLI output reaches the harness as printed: otherwise
+    // each `\n` becomes `\r\n`, also inside received data (`cli-tcp`).
+    let raw_output = std::io::stdout().is_terminal();
+    if raw_output {
+        set_raw_output();
+    }
+
     // Logs MUST NOT go where the CLI conversation runs: under thread-cert's
     // `PopenSpawn` even stderr is merged into the stream the harness parses,
     // so a stray log line can derail its line matching. With
@@ -104,6 +114,9 @@ fn main() {
         builder.target(env_logger::Target::Pipe(Box::new(file)));
     } else if !std::io::stdin().is_terminal() {
         builder.target(env_logger::Target::Pipe(Box::new(std::io::sink())));
+    } else if raw_output {
+        // The logs share the terminal, which no longer turns `\n` into `\r\n`
+        builder.format_suffix("\r\n");
     }
 
     // One exception to "logs never touch the CLI conversation": OpenThread's certification dumps
@@ -208,6 +221,16 @@ impl NodeArgs {
             local,
         }
     }
+}
+
+/// Turn off all output processing of the stdout terminal, as the upstream
+/// simulation nodes do.
+fn set_raw_output() {
+    let stdout = std::io::stdout();
+
+    let mut termios = tcgetattr(&stdout).expect("tcgetattr on stdout");
+    termios.output_flags = OutputFlags::empty();
+    tcsetattr(&stdout, SetArg::TCSANOW, &termios).expect("tcsetattr on stdout");
 }
 
 /// Replace this process with `serial_bridge`, keeping the harness's pipes and

@@ -701,8 +701,8 @@ impl OpenThread<'_> {
     /// This only flips the auto-start flag on the underlying OpenThread instance
     /// and registers the (state-guarded) auto-start callback; it does NOT touch
     /// the Rust-side SRP state buffers. It therefore does not require the
-    /// `OpenThread` instance to have been created with SRP resources (i.e. via a
-    /// `new_with*_srp` constructor) - a plain `new`/`new_with_udp` instance works.
+    /// `OpenThread` instance to have been created with SRP resources (i.e. with
+    /// [`OtOptions::srp`](crate::OtOptions::srp)) - any instance works.
     ///
     /// This matters because enabling SRP auto-start is also what lets OpenThread's
     /// DNS client auto-discover the server to query (it adopts the SRP/DNS-SD

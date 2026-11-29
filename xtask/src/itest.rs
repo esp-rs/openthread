@@ -219,7 +219,7 @@ const CERT_TESTS_VT_EXTRA: &[&str] = &[
 /// - Node flavors the DUT shim does not provide: `posix-*`, `tun-*`,
 ///   `v1_2-*` (posix hosts / RCPs), `ot-fct` (the factory tool).
 /// - OpenThread build configs the DUT does not enable: `cli-coex`,
-///   `cli-tcp*` (`OT_TCP`), `cli-tcat*` (BLE TCAT), `cli-region`,
+///   `cli-tcat*` (BLE TCAT), `cli-region`,
 ///   `cli_non_rcp-radiostats` (`OT_RADIO_STATS`), `simulation-networktime`
 ///   (`OT_TIME_SYNC`), `cli-channel` (channel monitor/manager),
 ///   `cli-log-level` (dynamic log levels), `cli-misc` (MAC-counter reset,
@@ -260,6 +260,11 @@ const EXPECT_TESTS: &[&str] = &[
     "cli-routereligible",
     "cli-router",
     "cli-scan",
+    // Each sleeps out a TIME-WAIT (two for `cli-tcp-tls`), of 2 minutes in real time
+    "cli-tcp",
+    "cli-tcp-tfo",
+    "cli-tcp-tfo-tls",
+    "cli-tcp-tls",
     "cli-udp",
     "cli-unsecure-port",
 ];
