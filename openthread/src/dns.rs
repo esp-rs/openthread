@@ -1,12 +1,14 @@
 //! A safe, generic wrapper over OpenThread's DNS client API
 //! (`OPENTHREAD_CONFIG_DNS_CLIENT_ENABLE` / the `dns-client` feature).
 //!
-//! Three query primitives are exposed, mirroring OpenThread 1:1:
+//! Four query primitives are exposed, mirroring OpenThread 1:1:
 //! - [`OpenThread::dns_browse`] - DNS-SD browse (service instance enumeration).
 //! - [`OpenThread::dns_resolve_service`] /
 //!   [`OpenThread::dns_resolve_service_and_host_address`] - service instance
 //!   resolution (SRV / TXT, optionally followed by host AAAA resolution).
 //! - [`OpenThread::dns_resolve_address`] - host name -> IPv6 address(es).
+//! - [`OpenThread::dns_resolve_ip4_address`] - host name -> IPv4 address(es),
+//!   as IPv6 addresses in the network's NAT64 prefix.
 //!
 //! Each query is `async` and completes when OpenThread invokes its response
 //! callback (on a response or a time-out). The user passes a closure that is
@@ -37,11 +39,11 @@ use crate::sys::{
     otDnsAddressResponse, otDnsAddressResponseGetAddress, otDnsAddressResponseGetHostName,
     otDnsBrowseResponse, otDnsBrowseResponseGetHostAddress, otDnsBrowseResponseGetServiceInfo,
     otDnsBrowseResponseGetServiceInstance, otDnsBrowseResponseGetServiceName, otDnsClientBrowse,
-    otDnsClientResolveAddress, otDnsClientResolveService, otDnsClientResolveServiceAndHostAddress,
-    otDnsQueryConfig, otDnsRecursionFlag, otDnsRecursionFlag_OT_DNS_FLAG_NO_RECURSION,
-    otDnsRecursionFlag_OT_DNS_FLAG_RECURSION_DESIRED, otDnsRecursionFlag_OT_DNS_FLAG_UNSPECIFIED,
-    otDnsServiceInfo, otDnsServiceMode, otDnsServiceMode_OT_DNS_SERVICE_MODE_SRV,
-    otDnsServiceMode_OT_DNS_SERVICE_MODE_SRV_TXT,
+    otDnsClientResolveAddress, otDnsClientResolveIp4Address, otDnsClientResolveService,
+    otDnsClientResolveServiceAndHostAddress, otDnsQueryConfig, otDnsRecursionFlag,
+    otDnsRecursionFlag_OT_DNS_FLAG_NO_RECURSION, otDnsRecursionFlag_OT_DNS_FLAG_RECURSION_DESIRED,
+    otDnsRecursionFlag_OT_DNS_FLAG_UNSPECIFIED, otDnsServiceInfo, otDnsServiceMode,
+    otDnsServiceMode_OT_DNS_SERVICE_MODE_SRV, otDnsServiceMode_OT_DNS_SERVICE_MODE_SRV_TXT,
     otDnsServiceMode_OT_DNS_SERVICE_MODE_SRV_TXT_OPTIMIZE,
     otDnsServiceMode_OT_DNS_SERVICE_MODE_SRV_TXT_SEPARATE,
     otDnsServiceMode_OT_DNS_SERVICE_MODE_TXT, otDnsServiceMode_OT_DNS_SERVICE_MODE_UNSPECIFIED,
@@ -438,7 +440,8 @@ impl DnsServiceResponse {
     }
 }
 
-/// A borrowed accessor over a DNS address (AAAA) resolution response.
+/// A borrowed accessor over a DNS address resolution response: AAAA, or A
+/// with each address in the NAT64 prefix.
 ///
 /// Valid only within the resolve-address callback closure; do not retain it.
 pub struct DnsAddressResponse(*const otDnsAddressResponse);
@@ -469,7 +472,7 @@ pub enum DnsResponse {
     Browse(DnsBrowseResponse),
     /// A service instance resolution response.
     Service(DnsServiceResponse),
-    /// An address (AAAA) resolution response.
+    /// An address resolution response: AAAA, or A as NAT64 IPv6 addresses.
     Address(DnsAddressResponse),
 }
 
@@ -586,6 +589,37 @@ impl<'a> OpenThread<'a> {
             let name = CName::new(host_name)?;
             ot!(unsafe {
                 otDnsClientResolveAddress(
+                    instance,
+                    name.as_ptr(),
+                    Some(Self::plat_c_dns_address_callback),
+                    ctx,
+                    ot_config,
+                )
+            })
+        })
+        .await
+    }
+
+    /// Resolve a host name to its IPv4 (A) address(es), each given as an IPv6
+    /// address in the network's preferred NAT64 prefix, which reaches the IPv4
+    /// internet through a border router.
+    ///
+    /// Fails with `INVALID_STATE` if the network has no NAT64 prefix. On a
+    /// response or time-out, `f` is invoked once with
+    /// [`DnsResponse::Address`].
+    pub async fn dns_resolve_ip4_address<F>(
+        &self,
+        host_name: &str,
+        config: Option<&DnsQueryConfig>,
+        f: F,
+    ) -> Result<(), OtError>
+    where
+        F: FnMut(&DnsResponse),
+    {
+        self.dns_query(config, f, |instance, ctx, ot_config| {
+            let name = CName::new(host_name)?;
+            ot!(unsafe {
+                otDnsClientResolveIp4Address(
                     instance,
                     name.as_ptr(),
                     Some(Self::plat_c_dns_address_callback),
