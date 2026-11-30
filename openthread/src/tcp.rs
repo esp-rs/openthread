@@ -26,9 +26,19 @@ use crate::sys::{
     otTcpIncomingConnectionAction_OT_TCP_INCOMING_CONNECTION_ACTION_DEFER, otTcpListen,
     otTcpListener, otTcpListenerDeinitialize, otTcpListenerGetContext, otTcpListenerInitialize,
     otTcpListenerInitializeArgs, otTcpReceiveByReference, otTcpSendEndOfStream,
-    OT_TCP_CONNECT_NO_FAST_OPEN, OT_TCP_RECEIVE_BUFFER_SIZE_FEW_HOPS,
+    OT_TCP_CONNECT_NO_FAST_OPEN,
 };
 use crate::{ot, to_ot_addr, to_sock_addr, Bytes, OpenThread, OtContext, OtError};
+
+/// The largest segment OpenThread's TCP sends or accepts, in bytes (`MSS_6LOWPAN` in TCPlp).
+const TCP_MSS: usize = 474;
+
+/// The default send buffer size: two segments, so that a delayed ACK does not stall the peer.
+const DEFAULT_TCP_TX_SZ: usize = 2 * TCP_MSS;
+
+/// The default receive buffer size: two segments, plus the bitmap (one bit per byte)
+/// OpenThread keeps in the buffer for out-of-order data.
+const DEFAULT_TCP_RX_SZ: usize = DEFAULT_TCP_TX_SZ + DEFAULT_TCP_TX_SZ.div_ceil(8);
 
 /// A native OpenThread TCP socket: a connection made with [`TcpSocket::connect`]
 /// or accepted with [`TcpListener::accept`].
@@ -638,13 +648,15 @@ impl Drop for TcpListener<'_> {
 ///   that [`TcpListener::accept`] holds while it waits.
 /// - `TCP_LISTENERS`: How many [`TcpListener`]s can exist at the same time.
 /// - `TCP_RX_SZ`: The size of the receive buffer of each socket, which limits the receive
-///   window. OpenThread suggests 2598 bytes for paths of a few hops and 4157 bytes for many.
-/// - `TCP_TX_SZ`: The size of the send buffer of each socket.
+///   window. The default has room for two segments. For more throughput, OpenThread suggests
+///   2598 bytes for paths of a few hops and 4157 bytes for many.
+/// - `TCP_TX_SZ`: The size of the send buffer of each socket, which limits how much sent data
+///   can wait for an acknowledgement. The default has room for two segments.
 pub struct OtTcpResources<
     const TCP_SOCKETS: usize = 2,
     const TCP_LISTENERS: usize = 1,
-    const TCP_RX_SZ: usize = { OT_TCP_RECEIVE_BUFFER_SIZE_FEW_HOPS as usize },
-    const TCP_TX_SZ: usize = { OT_TCP_RECEIVE_BUFFER_SIZE_FEW_HOPS as usize },
+    const TCP_RX_SZ: usize = DEFAULT_TCP_RX_SZ,
+    const TCP_TX_SZ: usize = DEFAULT_TCP_TX_SZ,
 > {
     /// The TCP sockets that are available for use.
     endpoints: MaybeUninit<[TcpEndpointCtx; TCP_SOCKETS]>,
