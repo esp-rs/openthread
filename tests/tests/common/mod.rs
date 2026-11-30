@@ -20,7 +20,7 @@ pub fn port_base(range: u16) -> u16 {
 
 /// Drain a child's stdout into a channel on a thread, so the child never
 /// blocks on a full pipe and reads can time out.
-fn drain_stdout(child: &mut Child) -> mpsc::Receiver<String> {
+pub fn drain_stdout(child: &mut Child) -> mpsc::Receiver<String> {
     let stdout = child.stdout.take().unwrap();
     let (sender, lines) = mpsc::channel();
 

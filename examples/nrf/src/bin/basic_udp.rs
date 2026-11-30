@@ -24,7 +24,8 @@ use nrf_mpsl::raw::mpsl_clock_lfclk_cfg_t;
 use nrf_mpsl::MultiprotocolServiceLayer;
 
 use openthread::{
-    BytesFmt, OpenThread, OtResources, OtUdpResources, Radio as _, SimpleRamSettings, UdpSocket,
+    BytesFmt, OpenThread, OtOptions, OtResources, OtUdpResources, Radio as _, SimpleRamSettings,
+    UdpSocket,
 };
 use openthread_driver_nrf::NrfRadio;
 use openthread_examples_nrf::{Irqs, Rng};
@@ -117,13 +118,13 @@ async fn main(spawner: Spawner) {
     let mut radio = NrfRadio::new(radio);
     let radio_caps = radio.init().await.unwrap();
 
-    let ot = OpenThread::new_with_udp(
+    let ot = OpenThread::new_with(
         ieee_eui64,
         &radio_caps,
         rng,
         ot_settings,
         ot_resources,
-        ot_udp_resources,
+        OtOptions::new().udp(ot_udp_resources),
     )
     .unwrap();
 

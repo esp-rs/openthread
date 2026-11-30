@@ -48,7 +48,7 @@ srp-client = ["openthread-sys/srp-client"]
 #   An FTD always parents CSL children (the CSL transmitter is compiled into the
 #   FTD library), hence the CSL radio plumbing (`_csl`).
 ftd = ["openthread-sys/ftd", "_csl"]
-rcp = ["openthread-sys/rcp", "dep:embedded-io-async", "dep:embedded-hal", "dep:embedded-hal-async"]
+rcp = ["openthread-sys/rcp", "dep:embedded-hal", "dep:embedded-hal-async"]
 # The OpenThread C CLI, surfaced on the Rust API.
 cli = ["openthread-sys/cli"]
 # RCP manufacturing/RF diagnostics: adds `SpinelRadio::diag`, a bench/bring-up
@@ -161,11 +161,13 @@ embassy-futures = { workspace = true, default-features = false }
 heapless = { workspace = true, default-features = false }
 bitflags = { workspace = true, default-features = false }
 embassy-net-driver-channel = { workspace = true, default-features = false, optional = true }
-# Used by the `rcp` feature's provided transports (`UartSpinelTransport` over an
-# `embedded-io-async` byte stream; `SpiSpinelTransport` over an
-# `embedded-hal-async` SPI device + interrupt pin — the pin's level is also polled
-# via `embedded-hal`'s `InputPin`).
-embedded-io-async = { workspace = true, default-features = false, optional = true }
+# `OtError` implements its `Error`, and `TcpSocket` its `Read` and `Write`. The
+# `rcp` feature's `UartSpinelTransport` runs over its byte streams. Not optional:
+# `embassy-sync` depends on it anyway.
+embedded-io-async = { workspace = true, default-features = false }
+# Used by the `rcp` feature's `SpiSpinelTransport`, over an `embedded-hal-async`
+# SPI device + interrupt pin (the pin's level is also polled via `embedded-hal`'s
+# `InputPin`).
 embedded-hal = { workspace = true, default-features = false, optional = true }
 embedded-hal-async = { workspace = true, default-features = false, optional = true }
 # `std` feature: host serial transport (`radio::spinel::serial`). `async-io` for

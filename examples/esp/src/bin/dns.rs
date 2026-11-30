@@ -33,7 +33,9 @@ use esp_hal::timer::timg::TimerGroup;
 use esp_radio::ieee802154::Ieee802154;
 use {esp_backtrace as _, esp_println as _};
 
-use openthread::{DnsResponse, OpenThread, OtResources, OtUdpResources, Radio, SimpleRamSettings};
+use openthread::{
+    DnsResponse, OpenThread, OtOptions, OtResources, OtUdpResources, Radio, SimpleRamSettings,
+};
 use openthread_driver_esp::EspRadio;
 use rand_core::Rng as _;
 
@@ -109,13 +111,13 @@ async fn main(spawner: Spawner) {
     // No SRP resources are needed: this example is a pure DNS *client*. We still
     // call `srp_autostart()` below (it works without SRP resources) so the DNS
     // client can auto-discover its server - see the comment there.
-    let ot = OpenThread::new_with_udp(
+    let ot = OpenThread::new_with(
         ieee_eui64,
         &radio_caps,
         rng,
         ot_settings,
         ot_resources,
-        ot_udp_resources,
+        OtOptions::new().udp(ot_udp_resources),
     )
     .unwrap();
 

@@ -60,6 +60,8 @@ pub use scan::*;
 pub use settings::*;
 #[cfg(feature = "srp-client")]
 pub use srp::*;
+#[cfg(feature = "tcp")]
+pub use tcp::*;
 pub use udp::*;
 
 // This mod MUST go first, so that the others see its macros.
@@ -85,6 +87,8 @@ mod settings;
 mod signal;
 #[cfg(feature = "srp-client")]
 mod srp;
+#[cfg(feature = "tcp")]
+mod tcp;
 mod udp;
 
 /// A macro for converting an `otError` value to a `Result<(), OtError>` value.
@@ -134,6 +138,23 @@ impl Display for OtError {
 
 impl core::error::Error for OtError {}
 
+impl embedded_io_async::Error for OtError {
+    fn kind(&self) -> embedded_io_async::ErrorKind {
+        use embedded_io_async::ErrorKind;
+
+        match self.0 {
+            sys::otError_OT_ERROR_NO_BUFS => ErrorKind::OutOfMemory,
+            sys::otError_OT_ERROR_INVALID_ARGS => ErrorKind::InvalidInput,
+            sys::otError_OT_ERROR_NOT_IMPLEMENTED => ErrorKind::Unsupported,
+            // How the TCP sockets report a refused, reset or timed out connection
+            sys::otError_OT_ERROR_REJECTED => ErrorKind::ConnectionRefused,
+            sys::otError_OT_ERROR_ABORT => ErrorKind::ConnectionReset,
+            sys::otError_OT_ERROR_RESPONSE_TIMEOUT => ErrorKind::TimedOut,
+            _ => ErrorKind::Other,
+        }
+    }
+}
+
 /// An extension trait for converting a `Result<(), OtError>` to a raw `otError` OpenThread error code.
 pub trait IntoOtCode {
     /// Convert the `Result<(), OtError>` to a raw `otError` OpenThread error code.
@@ -155,6 +176,8 @@ pub struct OpenThread<'a> {
     udp_state: Option<&'a RefCell<OtUdpState<'a>>>,
     #[cfg(feature = "srp-client")]
     srp_state: Option<&'a RefCell<OtSrpState<'a>>>,
+    #[cfg(feature = "tcp")]
+    tcp_state: Option<&'a RefCell<OtTcpState<'a>>>,
 }
 
 impl<'a> OpenThread<'a> {
@@ -256,6 +279,37 @@ impl<'a> OpenThread<'a> {
         settings: &'a mut dyn Settings,
         resources: &'a mut OtResources,
     ) -> Result<Self, OtError> {
+        Self::new_with(
+            ieee_eui64,
+            radio_caps,
+            rng,
+            settings,
+            resources,
+            OtOptions::new(),
+        )
+    }
+
+    /// Create a new OpenThread instance with the optional parts in `options`:
+    /// native UDP sockets, SRP services and TCP sockets.
+    ///
+    /// Arguments:
+    /// - `ieee_eui64`: The IEEE EUI-64 address of the Radio device.
+    /// - `radio_caps`: The capabilities of the radio to be passed to [`Self::run`], as its
+    ///   [`Radio::init`] reported them.
+    /// - `rng`: A mutable reference to a random number generator that will be used by OpenThread.
+    /// - `resources`: A mutable reference to the OpenThread resources.
+    /// - `options`: The resources of the optional parts, see [`OtOptions`].
+    ///
+    /// Returns:
+    /// - In case there were no errors related to initializing the OpenThread library, the OpenThread instance.
+    pub fn new_with(
+        ieee_eui64: [u8; 8],
+        radio_caps: &RadioCaps,
+        rng: &'a mut dyn OtRng,
+        settings: &'a mut dyn Settings,
+        resources: &'a mut OtResources,
+        options: OtOptions<'a>,
+    ) -> Result<Self, OtError> {
         Self::acquire()?;
 
         // Needed so that we convert from the the actual `'a` lifetime of `rng` to the fake `'static` lifetime in `OtResources`
@@ -274,188 +328,11 @@ impl<'a> OpenThread<'a> {
 
         let mut this = Self {
             state,
-            udp_state: None,
+            udp_state: options.udp,
             #[cfg(feature = "srp-client")]
-            srp_state: None,
-        };
-
-        this.init()?;
-
-        Ok(this)
-    }
-
-    /// Create a new OpenThread instance with support for native OpenThread UDP sockets.
-    ///
-    /// Arguments:
-    /// - `ieee_eui64`: The IEEE EUI-64 address of the Radio device.
-    /// - `radio_caps`: The capabilities of the radio to be passed to [`Self::run`], as its
-    ///   [`Radio::init`] reported them.
-    /// - `rng`: A mutable reference to a random number generator that will be used by OpenThread.
-    /// - `resources`: A mutable reference to the OpenThread resources.
-    /// - `udp_resources`: A mutable reference to the OpenThread UDP resources.
-    ///
-    /// Returns:
-    /// - In case there were no errors related to initializing the OpenThread library, the OpenThread instance.
-    pub fn new_with_udp<const UDP_SOCKETS: usize, const UDP_RX_SZ: usize>(
-        ieee_eui64: [u8; 8],
-        radio_caps: &RadioCaps,
-        rng: &'a mut dyn OtRng,
-        settings: &'a mut dyn Settings,
-        resources: &'a mut OtResources,
-        udp_resources: &'a mut OtUdpResources<UDP_SOCKETS, UDP_RX_SZ>,
-    ) -> Result<Self, OtError> {
-        Self::acquire()?;
-
-        // Needed so that we convert from the the actual `'a` lifetime of `rng` to the fake `'static` lifetime in `OtResources`
-        let state = resources.init(
-            ieee_eui64,
-            radio_caps,
-            unsafe { core::mem::transmute::<&'a mut dyn OtRng, &'static mut dyn OtRng>(rng) },
-            unsafe {
-                core::mem::transmute::<&'a mut dyn Settings, &'static mut dyn Settings>(settings)
-            },
-        );
-
-        let state = unsafe {
-            core::mem::transmute::<&RefCell<OtState<'static>>, &'a RefCell<OtState<'a>>>(state)
-        };
-
-        let udp_state = udp_resources.init();
-        let udp_state = unsafe {
-            core::mem::transmute::<&RefCell<OtUdpState<'static>>, &'a RefCell<OtUdpState<'a>>>(
-                udp_state,
-            )
-        };
-
-        let mut this = Self {
-            state,
-            udp_state: Some(udp_state),
-            #[cfg(feature = "srp-client")]
-            srp_state: None,
-        };
-
-        this.init()?;
-
-        Ok(this)
-    }
-
-    /// Create a new OpenThread instance with support for native OpenThread SRP services.
-    ///
-    /// Arguments:
-    /// - `ieee_eui64`: The IEEE EUI-64 address of the Radio device.
-    /// - `radio_caps`: The capabilities of the radio to be passed to [`Self::run`], as its
-    ///   [`Radio::init`] reported them.
-    /// - `rng`: A mutable reference to a random number generator that will be used by OpenThread.
-    /// - `resources`: A mutable reference to the OpenThread resources.
-    /// - `srp_resources`: A mutable reference to the OpenThread SRP resources.
-    ///
-    /// Returns:
-    /// - In case there were no errors related to initializing the OpenThread library, the OpenThread instance.
-    #[cfg(feature = "srp-client")]
-    pub fn new_with_srp<const SRP_SVCS: usize, const SRP_BUF_SZ: usize>(
-        ieee_eui64: [u8; 8],
-        radio_caps: &RadioCaps,
-        rng: &'a mut dyn OtRng,
-        settings: &'a mut dyn Settings,
-        resources: &'a mut OtResources,
-        srp_resources: &'a mut OtSrpResources<SRP_SVCS, SRP_BUF_SZ>,
-    ) -> Result<Self, OtError> {
-        Self::acquire()?;
-
-        // Needed so that we convert from the the actual `'a` lifetime of `rng` to the fake `'static` lifetime in `OtResources`
-        let state = resources.init(
-            ieee_eui64,
-            radio_caps,
-            unsafe { core::mem::transmute::<&'a mut dyn OtRng, &'static mut dyn OtRng>(rng) },
-            unsafe {
-                core::mem::transmute::<&'a mut dyn Settings, &'static mut dyn Settings>(settings)
-            },
-        );
-
-        let state = unsafe {
-            core::mem::transmute::<&RefCell<OtState<'static>>, &'a RefCell<OtState<'a>>>(state)
-        };
-
-        let srp_state = srp_resources.init();
-        let srp_state = unsafe {
-            core::mem::transmute::<&RefCell<OtSrpState<'static>>, &'a RefCell<OtSrpState<'a>>>(
-                srp_state,
-            )
-        };
-
-        let mut this = Self {
-            state,
-            udp_state: None,
-            srp_state: Some(srp_state),
-        };
-
-        this.init()?;
-
-        Ok(this)
-    }
-
-    /// Create a new OpenThread instance with support for native OpenThread UDP sockets and SRP services.
-    ///
-    /// Arguments:
-    /// - `ieee_eui64`: The IEEE EUI-64 address of the Radio device.
-    /// - `radio_caps`: The capabilities of the radio to be passed to [`Self::run`], as its
-    ///   [`Radio::init`] reported them.
-    /// - `rng`: A mutable reference to a random number generator that will be used by OpenThread.
-    /// - `resources`: A mutable reference to the OpenThread resources.
-    /// - `udp_resources`: A mutable reference to the OpenThread UDP resources.
-    /// - `srp_resources`: A mutable reference to the OpenThread SRP resources.
-    ///
-    /// Returns:
-    /// - In case there were no errors related to initializing the OpenThread library, the OpenThread instance.
-    #[cfg(feature = "srp-client")]
-    pub fn new_with_udp_srp<
-        const UDP_SOCKETS: usize,
-        const UDP_RX_SZ: usize,
-        const SRP_SVCS: usize,
-        const SRP_BUF_SZ: usize,
-    >(
-        ieee_eui64: [u8; 8],
-        radio_caps: &RadioCaps,
-        rng: &'a mut dyn OtRng,
-        settings: &'a mut dyn Settings,
-        resources: &'a mut OtResources,
-        udp_resources: &'a mut OtUdpResources<UDP_SOCKETS, UDP_RX_SZ>,
-        srp_resources: &'a mut OtSrpResources<SRP_SVCS, SRP_BUF_SZ>,
-    ) -> Result<Self, OtError> {
-        Self::acquire()?;
-
-        // Needed so that we convert from the the actual `'a` lifetime of `rng` to the fake `'static` lifetime in `OtResources`
-        let state = resources.init(
-            ieee_eui64,
-            radio_caps,
-            unsafe { core::mem::transmute::<&'a mut dyn OtRng, &'static mut dyn OtRng>(rng) },
-            unsafe {
-                core::mem::transmute::<&'a mut dyn Settings, &'static mut dyn Settings>(settings)
-            },
-        );
-
-        let state = unsafe {
-            core::mem::transmute::<&RefCell<OtState<'static>>, &'a RefCell<OtState<'a>>>(state)
-        };
-
-        let udp_state = udp_resources.init();
-        let udp_state = unsafe {
-            core::mem::transmute::<&RefCell<OtUdpState<'static>>, &'a RefCell<OtUdpState<'a>>>(
-                udp_state,
-            )
-        };
-
-        let srp_state = srp_resources.init();
-        let srp_state = unsafe {
-            core::mem::transmute::<&RefCell<OtSrpState<'static>>, &'a RefCell<OtSrpState<'a>>>(
-                srp_state,
-            )
-        };
-
-        let mut this = Self {
-            state,
-            udp_state: Some(udp_state),
-            srp_state: Some(srp_state),
+            srp_state: options.srp,
+            #[cfg(feature = "tcp")]
+            tcp_state: options.tcp,
         };
 
         this.init()?;
@@ -2383,7 +2260,108 @@ impl Clone for OpenThread<'_> {
             udp_state: self.udp_state,
             #[cfg(feature = "srp-client")]
             srp_state: self.srp_state,
+            #[cfg(feature = "tcp")]
+            tcp_state: self.tcp_state,
         }
+    }
+}
+
+/// The optional parts of an OpenThread instance, for [`OpenThread::new_with`].
+///
+/// Each part takes its resources; the parts that are not set are not available.
+///
+/// ```ignore
+/// let ot = OpenThread::new_with(
+///     ieee_eui64,
+///     &radio_caps,
+///     rng,
+///     settings,
+///     resources,
+///     OtOptions::new().udp(udp_resources).srp(srp_resources),
+/// )?;
+/// ```
+pub struct OtOptions<'a> {
+    udp: Option<&'a RefCell<OtUdpState<'a>>>,
+    #[cfg(feature = "srp-client")]
+    srp: Option<&'a RefCell<OtSrpState<'a>>>,
+    #[cfg(feature = "tcp")]
+    tcp: Option<&'a RefCell<OtTcpState<'a>>>,
+}
+
+impl<'a> OtOptions<'a> {
+    /// Create the options with no optional parts.
+    pub const fn new() -> Self {
+        Self {
+            udp: None,
+            #[cfg(feature = "srp-client")]
+            srp: None,
+            #[cfg(feature = "tcp")]
+            tcp: None,
+        }
+    }
+
+    /// Add native OpenThread UDP sockets, see [`UdpSocket`].
+    pub fn udp<const UDP_SOCKETS: usize, const UDP_RX_SZ: usize>(
+        mut self,
+        resources: &'a mut OtUdpResources<UDP_SOCKETS, UDP_RX_SZ>,
+    ) -> Self {
+        let state = resources.init();
+
+        // Convert from the fake `'static` lifetime in `OtUdpResources` to `'a`
+        self.udp = Some(unsafe {
+            core::mem::transmute::<&RefCell<OtUdpState<'static>>, &'a RefCell<OtUdpState<'a>>>(
+                state,
+            )
+        });
+
+        self
+    }
+
+    /// Add native OpenThread SRP services.
+    #[cfg(feature = "srp-client")]
+    pub fn srp<const SRP_SVCS: usize, const SRP_BUF_SZ: usize>(
+        mut self,
+        resources: &'a mut OtSrpResources<SRP_SVCS, SRP_BUF_SZ>,
+    ) -> Self {
+        let state = resources.init();
+
+        // Convert from the fake `'static` lifetime in `OtSrpResources` to `'a`
+        self.srp = Some(unsafe {
+            core::mem::transmute::<&RefCell<OtSrpState<'static>>, &'a RefCell<OtSrpState<'a>>>(
+                state,
+            )
+        });
+
+        self
+    }
+
+    /// Add native OpenThread TCP sockets, see [`TcpSocket`] and [`TcpListener`].
+    #[cfg(feature = "tcp")]
+    pub fn tcp<
+        const TCP_SOCKETS: usize,
+        const TCP_LISTENERS: usize,
+        const TCP_RX_SZ: usize,
+        const TCP_TX_SZ: usize,
+    >(
+        mut self,
+        resources: &'a mut OtTcpResources<TCP_SOCKETS, TCP_LISTENERS, TCP_RX_SZ, TCP_TX_SZ>,
+    ) -> Self {
+        let state = resources.init();
+
+        // Convert from the fake `'static` lifetime in `OtTcpResources` to `'a`
+        self.tcp = Some(unsafe {
+            core::mem::transmute::<&RefCell<OtTcpState<'static>>, &'a RefCell<OtTcpState<'a>>>(
+                state,
+            )
+        });
+
+        self
+    }
+}
+
+impl Default for OtOptions<'_> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -2928,9 +2906,9 @@ impl From<otDeviceRole> for DeviceRole {
     }
 }
 
-/// Represents an "activated" `OtState` and potentially an activated `OtUdpState`.
+/// Represents an "activated" `OtState` and the activated states of the optional parts.
 ///
-/// An activated `OtState`/`OtUdpState` is simply the same state but mutably borrowed,
+/// An activated state is simply the same state but mutably borrowed,
 /// for the duration of the activation.
 struct OtActiveState<'a> {
     /// The activated `OtState` instance.
@@ -2940,6 +2918,9 @@ struct OtActiveState<'a> {
     /// The activated `OtSrpState` instance.
     #[cfg(feature = "srp-client")]
     srp: Option<RefMut<'a, OtSrpState<'a>>>,
+    /// The activated `OtTcpState` instance.
+    #[cfg(feature = "tcp")]
+    tcp: Option<RefMut<'a, OtTcpState<'a>>>,
 }
 
 #[allow(clippy::needless_lifetimes)]
@@ -2969,6 +2950,20 @@ impl<'a> OtActiveState<'a> {
             .ok_or(OtError::new(crate::sys::otError_OT_ERROR_FAILED))?;
 
         Ok(srp)
+    }
+
+    /// A utility to get a reference to the TCP state
+    ///
+    /// This method will return an error if the `OpenThread` instance was not
+    /// initialized with TCP resources.
+    #[cfg(feature = "tcp")]
+    pub(crate) fn tcp(&mut self) -> Result<&mut OtTcpState<'a>, OtError> {
+        let tcp = self
+            .tcp
+            .as_mut()
+            .ok_or(OtError::new(crate::sys::otError_OT_ERROR_FAILED))?;
+
+        Ok(tcp)
     }
 }
 
@@ -3017,6 +3012,8 @@ impl<'a> OtContext<'a> {
             udp: ot.udp_state.map(|u| u.borrow_mut()),
             #[cfg(feature = "srp-client")]
             srp: ot.srp_state.map(|s| s.borrow_mut()),
+            #[cfg(feature = "tcp")]
+            tcp: ot.tcp_state.map(|t| t.borrow_mut()),
         };
 
         // Needed so that we convert from the fake `'static` lifetime in `OT_ACTIVE_STATE` to the actual `'a` lifetime of `ot`

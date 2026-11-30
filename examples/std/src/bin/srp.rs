@@ -20,8 +20,8 @@ use openthread::spinel::{
     SerialPort, SpinelRadio, SpinelRadioResources, UartSpinelTransport, UartTransportResources,
 };
 use openthread::{
-    BytesFmt, OpenThread, OtResources, OtSrpResources, OtUdpResources, Radio, SimpleRamSettings,
-    SrpConf, SrpService, UdpSocket,
+    BytesFmt, OpenThread, OtOptions, OtResources, OtSrpResources, OtUdpResources, Radio,
+    SimpleRamSettings, SrpConf, SrpService, UdpSocket,
 };
 
 use rand::rngs::{StdRng, SysRng};
@@ -108,14 +108,13 @@ async fn main_task(spawner: Spawner) {
     );
     let radio_caps = radio.init().await.unwrap();
 
-    let ot = OpenThread::new_with_udp_srp(
+    let ot = OpenThread::new_with(
         ieee_eui64,
         &radio_caps,
         rng,
         ot_settings,
         ot_resources,
-        ot_udp_resources,
-        ot_srp_resources,
+        OtOptions::new().udp(ot_udp_resources).srp(ot_srp_resources),
     )
     .unwrap();
 

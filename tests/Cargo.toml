@@ -84,12 +84,21 @@ openthread = { path = "../openthread", default-features = false, features = [
     # The CSL receiver, for the `v1_2_*` CSL scenarios' SSEDs (the `ftd` build
     # already has the CSL transmitter their parents need).
     "csl-receiver",
+    # TCP: the native sockets for `tcp_node`, and the CLI's `tcp` commands for
+    # the `cli-tcp*` expect tests.
+    "tcp",
 ] }
 embassy-sync = "0.8"
+# `tcp_node` uses the sockets through these traits
+embedded-io-async = "0.7"
 
 [[bin]]
 path = "./src/bin/cli_node.rs"
 name = "cli_node"
+
+[[bin]]
+path = "./src/bin/tcp_node.rs"
+name = "tcp_node"
 
 # The hardware tier's bring-up probe; pointless without a radio to probe.
 [[bin]]

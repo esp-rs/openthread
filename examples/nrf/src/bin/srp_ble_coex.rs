@@ -41,7 +41,7 @@ use nrf_mpsl::MultiprotocolServiceLayer;
 use nrf_sdc::{self as sdc, Mem as SdcMem, Peripherals as SdcPeripherals};
 
 use openthread::{
-    BytesFmt, OpenThread, OtResources, OtSrpResources, OtUdpResources, Radio as _,
+    BytesFmt, OpenThread, OtOptions, OtResources, OtSrpResources, OtUdpResources, Radio as _,
     SimpleRamSettings, SrpConf, UdpSocket,
 };
 use openthread_driver_nrf::NrfRadio;
@@ -170,14 +170,13 @@ async fn main(spawner: Spawner) {
     let ot_settings_buf = mk_static!([u8; 1024], [0; 1024]);
     let ot_settings = mk_static!(SimpleRamSettings, SimpleRamSettings::new(ot_settings_buf));
 
-    let ot = OpenThread::new_with_udp_srp(
+    let ot = OpenThread::new_with(
         ieee_eui64,
         &radio_caps,
         rng,
         ot_settings,
         ot_resources,
-        ot_udp_resources,
-        ot_srp_resources,
+        OtOptions::new().udp(ot_udp_resources).srp(ot_srp_resources),
     )
     .unwrap();
 
