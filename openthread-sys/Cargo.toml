@@ -92,6 +92,30 @@ heap-int-49152 = []
 heap-int-65528 = []
 
 # ---------------------------------------------------------------------------
+# Message pool size (`gen/features.rs::msg_bufs`).
+#
+# All of OpenThread's messages - outgoing and incoming datagrams, 6LoWPAN
+# fragments, frames held for sleepy children - live in ONE fixed pool of
+# message buffers (`OPENTHREAD_CONFIG_NUM_MESSAGE_BUFFERS`), 128 bytes each on
+# 32-bit targets.
+#
+# Without any of these features the pool has 128 buffers, the size the
+# committed prebuilt libraries are built with; any other size forces an
+# on-the-fly OpenThread rebuild. The set is additive: the largest active size
+# wins. No effect on `-espidf` targets, where ESP-IDF builds OpenThread. Keep
+# this list in sync with `features::MSG_BUFS`.
+# ---------------------------------------------------------------------------
+msg-bufs-32 = []
+msg-bufs-48 = []
+msg-bufs-64 = []
+msg-bufs-96 = []
+msg-bufs-128 = []
+msg-bufs-192 = []
+msg-bufs-256 = []
+msg-bufs-384 = []
+msg-bufs-512 = []
+
+# ---------------------------------------------------------------------------
 # Device-type / radio-location selection. These pick WHICH static archives are
 # linked (all are always built); they do not change the shared
 # `OPENTHREAD_CONFIG_*` knobs. Additive: absence means the default.

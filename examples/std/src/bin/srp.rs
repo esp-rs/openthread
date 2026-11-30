@@ -81,8 +81,7 @@ async fn main_task(spawner: Spawner) {
     let random_srp_suffix: u32 = rng.next_u32();
 
     static OT_RESOURCES: StaticCell<OtResources> = StaticCell::new();
-    static OT_UDP_RESOURCES: StaticCell<OtUdpResources<UDP_MAX_SOCKETS, UDP_SOCKETS_BUF>> =
-        StaticCell::new();
+    static OT_UDP_RESOURCES: StaticCell<OtUdpResources<UDP_MAX_SOCKETS>> = StaticCell::new();
     static OT_SRP_RESOURCES: StaticCell<OtSrpResources<SRP_MAX_SERVICES, SRP_SERVICE_BUF>> =
         StaticCell::new();
     static OT_SETTINGS_BUF: StaticCell<[u8; 1024]> = StaticCell::new();

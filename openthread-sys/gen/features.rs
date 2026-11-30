@@ -280,6 +280,28 @@ pub fn heap_config() -> HeapConfig {
     }
 }
 
+/// The message pool sizes (in buffers) exposed as `msg-bufs-<N>` cargo features.
+/// Keep in sync with the `msg-bufs-*` features in `Cargo.toml`.
+pub const MSG_BUFS: &[u32] = &[32, 48, 64, 96, 128, 192, 256, 384, 512];
+
+/// The message pool size without a `msg-bufs-<N>` feature, which the prebuilt
+/// libraries are built with. OpenThread's own default of 44 is too small for
+/// Matter + SRP.
+pub const DEFAULT_MSG_BUFS: u32 = 128;
+
+/// The number of buffers in OpenThread's message pool
+/// (`OPENTHREAD_CONFIG_NUM_MESSAGE_BUFFERS`): the largest active `msg-bufs-<N>`
+/// feature (cargo features union across the dependency graph), or
+/// [`DEFAULT_MSG_BUFS`]. Must only be called from within the build script.
+pub fn msg_bufs() -> u32 {
+    MSG_BUFS
+        .iter()
+        .copied()
+        .filter(|n| std::env::var_os(format!("CARGO_FEATURE_MSG_BUFS_{n}")).is_some())
+        .max()
+        .unwrap_or(DEFAULT_MSG_BUFS)
+}
+
 /// The OpenThread static libraries to link, selected by the device-type
 /// (`ftd`) and radio-location (`rcp`) features. All archives are always *built*;
 /// this picks the subset the firmware actually links so the core-stack archives
@@ -426,6 +448,13 @@ pub fn prebuilt_validity() -> Result<(), String> {
     }
     if let Some(n) = heap.int_size {
         parts.push(format!("+heap-int-{n}"));
+    }
+
+    // The prebuilt is built with `DEFAULT_MSG_BUFS` message buffers; another
+    // pool size changes the compiled `.a`.
+    let msg_bufs = msg_bufs();
+    if msg_bufs != DEFAULT_MSG_BUFS {
+        parts.push(format!("+msg-bufs-{msg_bufs}"));
     }
 
     if parts.is_empty() {
