@@ -80,12 +80,14 @@ mod dns;
 pub mod enet;
 #[cfg(feature = "joiner")]
 mod joiner;
+mod message;
 mod nat64;
 mod netdata;
 #[cfg(feature = "ping-sender")]
 mod ping;
 mod platform;
 mod radio;
+mod rx_queue;
 mod scan;
 mod settings;
 mod signal;
@@ -296,7 +298,7 @@ impl<'a> OpenThread<'a> {
     }
 
     /// Create a new OpenThread instance with the optional parts in `options`:
-    /// native UDP sockets, SRP services and TCP sockets.
+    /// native UDP sockets, SRP services, TCP sockets and CoAP.
     ///
     /// Arguments:
     /// - `ieee_eui64`: The IEEE EUI-64 address of the Radio device.
@@ -340,7 +342,7 @@ impl<'a> OpenThread<'a> {
             #[cfg(feature = "tcp")]
             tcp_state: options.tcp,
             #[cfg(feature = "coap")]
-            coap_state: None,
+            coap_state: options.coap,
         };
 
         this.init()?;
@@ -2309,6 +2311,8 @@ pub struct OtOptions<'a> {
     srp: Option<&'a RefCell<OtSrpState<'a>>>,
     #[cfg(feature = "tcp")]
     tcp: Option<&'a RefCell<OtTcpState<'a>>>,
+    #[cfg(feature = "coap")]
+    coap: Option<&'a RefCell<OtCoapState<'a>>>,
 }
 
 impl<'a> OtOptions<'a> {
@@ -2320,6 +2324,8 @@ impl<'a> OtOptions<'a> {
             srp: None,
             #[cfg(feature = "tcp")]
             tcp: None,
+            #[cfg(feature = "coap")]
+            coap: None,
         }
     }
 
@@ -2374,6 +2380,29 @@ impl<'a> OtOptions<'a> {
         // Convert from the fake `'static` lifetime in `OtTcpResources` to `'a`
         self.tcp = Some(unsafe {
             core::mem::transmute::<&RefCell<OtTcpState<'static>>, &'a RefCell<OtTcpState<'a>>>(
+                state,
+            )
+        });
+
+        self
+    }
+
+    /// Add the OpenThread CoAP server and client, see [`CoapResource`] and
+    /// [`OpenThread::coap_request`].
+    #[cfg(feature = "coap")]
+    pub fn coap<
+        const COAP_RESOURCES: usize,
+        const COAP_REQUESTS: usize,
+        const COAP_RX_SZ: usize,
+    >(
+        mut self,
+        resources: &'a mut OtCoapResources<COAP_RESOURCES, COAP_REQUESTS, COAP_RX_SZ>,
+    ) -> Self {
+        let state = resources.init();
+
+        // Convert from the fake `'static` lifetime in `OtCoapResources` to `'a`
+        self.coap = Some(unsafe {
+            core::mem::transmute::<&RefCell<OtCoapState<'static>>, &'a RefCell<OtCoapState<'a>>>(
                 state,
             )
         });

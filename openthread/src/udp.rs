@@ -3,31 +3,27 @@ use core::ffi::c_void;
 use core::future::poll_fn;
 use core::mem::MaybeUninit;
 use core::net::{Ipv6Addr, SocketAddrV6};
-use core::ops::Range;
 use core::task::{Context, Poll};
 
+use crate::message::Message;
+use crate::rx_queue::{read_sock_addr, write_sock_addr, RxMessage, RxQueue, SOCK_ADDR_LEN};
 use crate::signal::Signal;
 use crate::sys::{
     otError_OT_ERROR_DROP, otError_OT_ERROR_NO_BUFS, otIp6Address, otIp6Address__bindgen_ty_1,
-    otMessage, otMessageAppend, otMessageGetLength, otMessageInfo, otMessageRead,
-    otNetifIdentifier_OT_NETIF_THREAD_INTERNAL, otSockAddr, otUdpBind, otUdpClose, otUdpConnect,
-    otUdpNewMessage, otUdpOpen, otUdpSend, otUdpSocket, OT_IP6_ADDRESS_SIZE,
+    otMessage, otMessageGetLength, otMessageInfo, otNetifIdentifier_OT_NETIF_THREAD_INTERNAL,
+    otSockAddr, otUdpBind, otUdpClose, otUdpConnect, otUdpNewMessage, otUdpOpen, otUdpSend,
+    otUdpSocket,
 };
 use crate::{ot, to_ot_addr, Bytes, OpenThread, OtContext, OtError};
 
-// Each queued packet is a header, then the payload. The offsets below are of the fields of
-// the header.
+// The metadata of each queued packet: the local address, then the peer address. The
+// offsets below are of its fields.
 
-const RX_PAYLOAD_LEN_OFFSET: usize = 0;
-const RX_SLOT_OFFSET: usize = RX_PAYLOAD_LEN_OFFSET + size_of::<u16>();
-const RX_LOCAL_ADDR_OFFSET: usize = RX_SLOT_OFFSET + size_of::<u16>();
+const RX_LOCAL_ADDR_OFFSET: usize = 0;
 const RX_PEER_ADDR_OFFSET: usize = RX_LOCAL_ADDR_OFFSET + SOCK_ADDR_LEN;
 
-/// The header in front of the payload of each queued packet.
-const RX_HEADER_LEN: usize = RX_PEER_ADDR_OFFSET + SOCK_ADDR_LEN;
-
-/// A socket address in the header: the IPv6 address, then the port.
-const SOCK_ADDR_LEN: usize = OT_IP6_ADDRESS_SIZE as usize + size_of::<u16>();
+/// The length of the metadata of each queued packet.
+const RX_META_LEN: usize = RX_PEER_ADDR_OFFSET + SOCK_ADDR_LEN;
 
 /// An OpenThread native UDP socket
 pub struct UdpSocket<'a> {
@@ -171,7 +167,11 @@ impl<'a> UdpSocket<'a> {
                 return Poll::Pending;
             };
 
-            let (len, local_addr, remote_addr) = udp.rx_queue.read(&packet, buf);
+            let len = udp.rx_queue.read(&packet, buf);
+            let meta = udp.rx_queue.meta(&packet);
+            let local_addr = read_sock_addr(meta, RX_LOCAL_ADDR_OFFSET);
+            let remote_addr = read_sock_addr(meta, RX_PEER_ADDR_OFFSET);
+
             udp.rx_queue.remove(&packet);
 
             if len < packet.payload_len {
@@ -208,44 +208,39 @@ impl<'a> UdpSocket<'a> {
         let instance = state.ot.instance;
         let udp = state.udp()?;
 
-        let msg = unsafe { otUdpNewMessage(instance, core::ptr::null()) };
+        let msg = Message::new(unsafe { otUdpNewMessage(instance, core::ptr::null()) })?;
+        msg.append(data)?;
 
-        #[allow(clippy::field_reassign_with_default)]
-        if !msg.is_null() {
-            ot!(unsafe { otMessageAppend(msg, data.as_ptr() as *mut _, data.len() as _) })?;
+        let socket = &mut udp.sockets[self.slot];
+        assert!(socket.taken);
 
-            let socket = &mut udp.sockets[self.slot];
-            assert!(socket.taken);
+        let mut message_info = otMessageInfo {
+            mSockAddr: socket.ot_socket.mSockName.mAddress,
+            mSockPort: socket.ot_socket.mSockName.mPort,
+            mPeerPort: dst.port(),
+            mHopLimit: 0,
+            ..Default::default()
+        };
 
-            let mut message_info = otMessageInfo::default();
-
-            message_info.mSockAddr = socket.ot_socket.mSockName.mAddress;
-            message_info.mSockPort = socket.ot_socket.mSockName.mPort;
-            message_info.mPeerPort = dst.port();
-            message_info.mHopLimit = 0;
-
-            if let Some(src) = src {
-                message_info.mSockAddr.mFields.m8 = src.ip().octets();
-                message_info.mSockPort = src.port();
-            }
-
-            message_info.mPeerAddr.mFields.m8 = dst.ip().octets();
-
-            let res = unsafe { otUdpSend(instance, &mut socket.ot_socket, msg, &message_info) };
-            if res != otError_OT_ERROR_DROP {
-                ot!(res)?;
-            } else {
-                // OpenThread will intentionally drop some multicast and ICMPv6 packets
-                // which are not required for the Thread network.
-                trace!("UDP message dropped");
-            }
-
-            trace!("Transmitted UDP packet: {}", Bytes(data));
-
-            Ok(())
-        } else {
-            Err(OtError::new(otError_OT_ERROR_NO_BUFS))
+        if let Some(src) = src {
+            message_info.mSockAddr.mFields.m8 = src.ip().octets();
+            message_info.mSockPort = src.port();
         }
+
+        message_info.mPeerAddr.mFields.m8 = dst.ip().octets();
+
+        match msg
+            .send(|msg| unsafe { otUdpSend(instance, &mut socket.ot_socket, msg, &message_info) })
+        {
+            // OpenThread will intentionally drop some multicast and ICMPv6 packets
+            // which are not required for the Thread network.
+            Err(err) if err.into_inner() == otError_OT_ERROR_DROP => trace!("UDP message dropped"),
+            res => res?,
+        }
+
+        trace!("Transmitted UDP packet: {}", Bytes(data));
+
+        Ok(())
     }
 
     extern "C" fn plat_c_udp_receive(
@@ -262,9 +257,9 @@ impl<'a> UdpSocket<'a> {
         };
 
         let len = unsafe { otMessageGetLength(msg) } as usize;
-        let packet_len = RX_HEADER_LEN + len;
+        let packet_len = udp.rx_queue.message_len(len);
 
-        if packet_len > udp.rx_queue.buf.len() {
+        if packet_len > udp.rx_queue.capacity() {
             warn!(
                 "Dropping RX UDP message of {} bytes, larger than the RX buffer",
                 len
@@ -277,7 +272,22 @@ impl<'a> UdpSocket<'a> {
             return;
         }
 
-        udp.rx_queue.push(slot, msg, unsafe { &*msg_info });
+        let msg_info = unsafe { &*msg_info };
+
+        udp.rx_queue.push(slot, msg, 0, |meta| {
+            write_sock_addr(
+                meta,
+                RX_LOCAL_ADDR_OFFSET,
+                &msg_info.mSockAddr,
+                msg_info.mSockPort,
+            );
+            write_sock_addr(
+                meta,
+                RX_PEER_ADDR_OFFSET,
+                &msg_info.mPeerAddr,
+                msg_info.mPeerPort,
+            );
+        });
         udp.sockets[slot].rx.signal(());
     }
 }
@@ -292,9 +302,7 @@ impl Drop for UdpSocket<'_> {
             otUdpClose(instance, &mut udp.sockets[self.slot].ot_socket)
         }));
 
-        while let Some(packet) = udp.rx_queue.oldest(self.slot) {
-            udp.rx_queue.remove(&packet);
-        }
+        udp.rx_queue.remove_all(self.slot);
 
         udp.sockets[self.slot].taken = false;
     }
@@ -357,10 +365,7 @@ impl<const UDP_SOCKETS: usize, const UDP_RX_SZ: usize> OtUdpResources<UDP_SOCKET
 
         self.state.write(RefCell::new(OtUdpState {
             sockets,
-            rx_queue: RxQueue {
-                buf: rx_buf,
-                len: 0,
-            },
+            rx_queue: RxQueue::new(rx_buf, RX_META_LEN),
         }));
 
         info!("OpenThread UDP resources initialized");
@@ -390,7 +395,7 @@ pub(crate) struct OtUdpState<'a> {
 
 impl OtUdpState<'_> {
     /// Poll for the oldest packet of socket `slot`, registering the waker if there is none.
-    fn poll_rx(&mut self, slot: usize, cx: &mut Context<'_>) -> Poll<RxPacket> {
+    fn poll_rx(&mut self, slot: usize, cx: &mut Context<'_>) -> Poll<RxMessage> {
         loop {
             if let Some(packet) = self.rx_queue.oldest(slot) {
                 break Poll::Ready(packet);
@@ -468,149 +473,4 @@ impl UdpSocketCtx {
             rx: Signal::new(),
         }
     }
-}
-
-/// The received packets of all sockets that wait to be read, back to back in one buffer,
-/// oldest first. A removed packet leaves no gap: the packets after it move down.
-struct RxQueue<'a> {
-    /// The buffer.
-    buf: &'a mut [u8],
-    /// How much of the buffer the packets take.
-    len: usize,
-}
-
-impl RxQueue<'_> {
-    /// How many bytes of the buffer are free.
-    fn free(&self) -> usize {
-        self.buf.len() - self.len
-    }
-
-    /// How many bytes the packets of socket `slot` take.
-    fn used(&self, slot: usize) -> usize {
-        self.packets()
-            .filter(|packet| packet.slot == slot)
-            .map(|packet| packet.range().len())
-            .sum()
-    }
-
-    /// The oldest packet of socket `slot`, if any.
-    fn oldest(&self, slot: usize) -> Option<RxPacket> {
-        self.packets().find(|packet| packet.slot == slot)
-    }
-
-    /// Append the packet `msg` for socket `slot`. The buffer must have room for it.
-    fn push(&mut self, slot: usize, msg: *const otMessage, msg_info: &otMessageInfo) {
-        let payload_len = unsafe { otMessageGetLength(msg) } as usize;
-        let packet_len = RX_HEADER_LEN + payload_len;
-        let packet = &mut self.buf[self.len..][..packet_len];
-
-        write_u16(packet, RX_PAYLOAD_LEN_OFFSET, payload_len as u16);
-        write_u16(packet, RX_SLOT_OFFSET, slot as u16);
-        write_sock_addr(
-            packet,
-            RX_LOCAL_ADDR_OFFSET,
-            &msg_info.mSockAddr,
-            msg_info.mSockPort,
-        );
-        write_sock_addr(
-            packet,
-            RX_PEER_ADDR_OFFSET,
-            &msg_info.mPeerAddr,
-            msg_info.mPeerPort,
-        );
-
-        let payload = &mut packet[RX_HEADER_LEN..];
-        unsafe { otMessageRead(msg, 0, payload.as_mut_ptr() as *mut _, payload_len as _) };
-
-        self.len += packet_len;
-    }
-
-    /// Copy the payload of `packet` into `buf`, as much as fits.
-    ///
-    /// Returns how many bytes were copied, the local address and the peer address.
-    fn read(&self, packet: &RxPacket, buf: &mut [u8]) -> (usize, SocketAddrV6, SocketAddrV6) {
-        let packet_buf = &self.buf[packet.range()];
-
-        let len = packet.payload_len.min(buf.len());
-        buf[..len].copy_from_slice(&packet_buf[RX_HEADER_LEN..][..len]);
-
-        (
-            len,
-            read_sock_addr(packet_buf, RX_LOCAL_ADDR_OFFSET),
-            read_sock_addr(packet_buf, RX_PEER_ADDR_OFFSET),
-        )
-    }
-
-    /// Remove `packet`.
-    fn remove(&mut self, packet: &RxPacket) {
-        let range = packet.range();
-
-        self.buf.copy_within(range.end..self.len, range.start);
-        self.len -= range.len();
-    }
-
-    /// The packets, oldest first.
-    fn packets(&self) -> impl Iterator<Item = RxPacket> + '_ {
-        let mut offset = 0;
-
-        core::iter::from_fn(move || {
-            (offset < self.len).then(|| {
-                let packet = RxPacket {
-                    offset,
-                    slot: read_u16(self.buf, offset + RX_SLOT_OFFSET) as usize,
-                    payload_len: read_u16(self.buf, offset + RX_PAYLOAD_LEN_OFFSET) as usize,
-                };
-
-                offset = packet.range().end;
-
-                packet
-            })
-        })
-    }
-}
-
-/// Where a packet is in the [`RxQueue`], and what its header says.
-struct RxPacket {
-    /// Where the packet starts in the buffer.
-    offset: usize,
-    /// The slot of the socket that the packet is for.
-    slot: usize,
-    /// The length of the payload.
-    payload_len: usize,
-}
-
-impl RxPacket {
-    /// Where the whole packet is in the buffer.
-    fn range(&self) -> Range<usize> {
-        self.offset..self.offset + RX_HEADER_LEN + self.payload_len
-    }
-}
-
-/// Write the socket address of `addr` and `port` at `offset` of `buf`.
-fn write_sock_addr(buf: &mut [u8], offset: usize, addr: &otIp6Address, port: u16) {
-    buf[offset..][..OT_IP6_ADDRESS_SIZE as usize].copy_from_slice(unsafe { &addr.mFields.m8 });
-    write_u16(buf, offset + OT_IP6_ADDRESS_SIZE as usize, port);
-}
-
-/// Read the socket address at `offset` of `buf`.
-fn read_sock_addr(buf: &[u8], offset: usize) -> SocketAddrV6 {
-    let mut ip = [0; OT_IP6_ADDRESS_SIZE as usize];
-    ip.copy_from_slice(&buf[offset..][..OT_IP6_ADDRESS_SIZE as usize]);
-
-    let port = read_u16(buf, offset + OT_IP6_ADDRESS_SIZE as usize);
-
-    SocketAddrV6::new(Ipv6Addr::from(ip), port, 0, 0)
-}
-
-/// Write `value` at `offset` of `buf`.
-fn write_u16(buf: &mut [u8], offset: usize, value: u16) {
-    buf[offset..][..size_of::<u16>()].copy_from_slice(&value.to_ne_bytes());
-}
-
-/// Read the value at `offset` of `buf`.
-fn read_u16(buf: &[u8], offset: usize) -> u16 {
-    let mut value = [0; size_of::<u16>()];
-    value.copy_from_slice(&buf[offset..][..size_of::<u16>()]);
-
-    u16::from_ne_bytes(value)
 }

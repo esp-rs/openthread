@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Fix: `OpenThread::rx` (and so `enet`) dropped an IPv6 packet that came in a burst, before the reader could take the previous one
 * Fix: `OpenThread::rx` also received what OpenThread handles itself: MLE, packets for its own sockets, the echo requests it answers
 * New: `msg-bufs-*` features (from `openthread-sys`) for the size of OpenThread's message pool (128 buffers without one, as before)
+* New: a CoAP server and client with the `coap` feature: `CoapResource`, `OpenThread::coap_request`, `OpenThread::coap_respond` and `OtCoapResources`; subscriptions (`CoapObserve`) and notifications (`OpenThread::coap_notify`) with the `coap-observe` feature
+* Fix: `UdpSocket::send` leaked the message when sending failed
 
 ## [0.5.0] - 2026-11-27
 * Breaking: the `mbedtls-rs-sys` feature uses mbedtls-rs-sys v0.4

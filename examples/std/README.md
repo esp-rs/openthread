@@ -30,6 +30,10 @@ Available bins:
 - **`basic_udp`** — provisions an MTD node and echoes IPv6 UDP packets.
 - **`srp`** — registers an SRP host + service, then serves UDP.
 - **`dns`** — resolves a host name (AAAA) and browses `_matter._tcp` via DNS-SD.
+- **`coap_server`** — serves the CoAP resources `hello` and `counter`; clients
+  can subscribe to `counter`.
+- **`coap_client`** — finds a `coap_server` node with a request to all nodes,
+  subscribes to its `counter`, and increments it every few seconds.
 
 `force-generate-bindings` is currently required (until the committed host-target
 bindings match the active feature set).
