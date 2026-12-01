@@ -35,13 +35,13 @@ use sys::{
     otError_OT_ERROR_NO_ACK, otError_OT_ERROR_NO_ADDRESS, otError_OT_ERROR_NO_BUFS, otInstance,
     otInstanceFinalize, otInstanceInitSingle, otIp6Address, otIp6GetUnicastAddresses,
     otIp6IsEnabled, otIp6NewMessageFromBuffer, otIp6Send, otIp6SetEnabled, otIp6SetReceiveCallback,
-    otIpCounters, otLinkModeConfig, otMacCounters, otMessage, otMessageFree,
-    otMessageGetBufferInfo, otMessagePriority_OT_MESSAGE_PRIORITY_NORMAL, otMessageRead,
-    otMessageSettings, otMleCounters, otOperationalDataset, otOperationalDatasetTlvs,
-    otPlatAlarmMilliFired, otPlatRadioEnergyScanDone, otPlatRadioReceiveDone, otPlatRadioTxDone,
-    otPlatRadioTxStarted, otRadioCaps, otRadioFrame, otSetStateChangedCallback, otTaskletsProcess,
-    otThreadGetDeviceRole, otThreadGetExtendedPanId, otThreadSetEnabled, otThreadSetLinkMode,
-    OT_RADIO_FRAME_MAX_SIZE, OT_RADIO_RSSI_INVALID,
+    otIp6SetReceiveFilterEnabled, otIpCounters, otLinkModeConfig, otMacCounters, otMessage,
+    otMessageFree, otMessageGetBufferInfo, otMessagePriority_OT_MESSAGE_PRIORITY_NORMAL,
+    otMessageRead, otMessageSettings, otMleCounters, otOperationalDataset,
+    otOperationalDatasetTlvs, otPlatAlarmMilliFired, otPlatRadioEnergyScanDone,
+    otPlatRadioReceiveDone, otPlatRadioTxDone, otPlatRadioTxStarted, otRadioCaps, otRadioFrame,
+    otSetStateChangedCallback, otTaskletsProcess, otThreadGetDeviceRole, otThreadGetExtendedPanId,
+    otThreadSetEnabled, otThreadSetLinkMode, OT_RADIO_FRAME_MAX_SIZE, OT_RADIO_RSSI_INVALID,
 };
 
 pub use rand_core::CryptoRng as OtRng;
@@ -735,6 +735,9 @@ impl<'a> OpenThread<'a> {
 
     /// Enable or disable the reception of IPv6 packets.
     ///
+    /// What OpenThread handles itself is not received: the echo requests it answers, UDP for
+    /// its own sockets (including the [`UdpSocket`]s), and with the `tcp` feature, TCP.
+    ///
     /// If not necessary, reception should be disabled, because this consumes memory.
     pub fn enable_ipv6_rx(&self, enable: bool) {
         let mut ot = self.activate();
@@ -1350,6 +1353,10 @@ impl<'a> OpenThread<'a> {
                 )
             }
 
+            // Do not pass on what OpenThread handles itself: the echo requests it answers,
+            // UDP for its sockets (MLE, TMF, the `UdpSocket`s), and with the `tcp` feature, TCP
+            unsafe { otIp6SetReceiveFilterEnabled(state.ot.instance, true) };
+
             #[cfg(feature = "srp-client")]
             unsafe {
                 crate::sys::otSrpClientSetCallback(
@@ -1624,6 +1631,12 @@ impl<'a> OpenThread<'a> {
             self.activate().process_tasklets();
 
             let result = radio.next_event(psdu_buf).await;
+
+            // An IPv6 packet still waits in its one-packet slot: let its reader take it
+            // before this frame, which may bring another
+            if self.activate().state().ot.rx_ipv6.signaled() {
+                embassy_futures::yield_now().await;
+            }
 
             let mut ot = self.activate();
             let state = ot.state();

@@ -110,8 +110,7 @@ async fn main(spawner: Spawner) {
     let random_srp_suffix: u32 = rng.next_u32();
 
     let ot_resources = mk_static!(OtResources, OtResources::new());
-    let ot_udp_resources =
-        mk_static!(OtUdpResources<UDP_MAX_SOCKETS, UDP_SOCKETS_BUF>, OtUdpResources::new());
+    let ot_udp_resources = mk_static!(OtUdpResources<UDP_MAX_SOCKETS>, OtUdpResources::new());
     let ot_srp_resources =
         mk_static!(OtSrpResources<SRP_MAX_SERVICES, SRP_SERVICE_BUF>, OtSrpResources::new());
     let ot_settings_buf = mk_static!([u8; 1024], [0; 1024]);

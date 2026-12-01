@@ -223,10 +223,12 @@ impl OpenThreadBuilder {
 
         let mut config = self.cmake_configurer.configure(Some(lib_dir));
 
-        // Increase message buffers for Matter + SRP (default 44 is too small)
-        config
-            .cflag("-DOPENTHREAD_CONFIG_NUM_MESSAGE_BUFFERS=128")
-            .cxxflag("-DOPENTHREAD_CONFIG_NUM_MESSAGE_BUFFERS=128");
+        // The message pool size (the `msg-bufs-*` features; see `features::msg_bufs`)
+        let msg_bufs = format!(
+            "-DOPENTHREAD_CONFIG_NUM_MESSAGE_BUFFERS={}",
+            features::msg_bufs()
+        );
+        config.cflag(&msg_bufs).cxxflag(&msg_bufs);
 
         // Enum ABI (see the matching `bindgen` note in `generate_bindings`): on
         // ARM-embedded (`-none-eabi*`) targets, force short enums on the C/C++

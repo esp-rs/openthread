@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 * Breaking: `OpenThread::new_with` with an `OtOptions` replaces `new_with_udp`, `new_with_srp` and `new_with_udp_srp`
 * New: native TCP sockets with the `tcp` feature: `TcpSocket`, `TcpListener` and `OtTcpResources`; `TcpSocket` and `&TcpSocket` implement `embedded-io-async`'s `Read` and `Write`
 * New: `OtError` implements `embedded-io-async`'s `Error`; `embedded-io-async` is no longer an optional dependency
+* Fix: a `UdpSocket` dropped a packet that arrived before the previous one was read (#134)
+  * Breaking: `OtUdpResources`'s `UDP_RX_SZ` is now one receive buffer that queues the packets of all sockets (default 3000 bytes)
+* Breaking: `UdpSocket::recv` fails with `NO_BUFS` for a packet longer than the buffer, rather than truncating it silently
+* Fix: `OpenThread::rx` (and so `enet`) dropped an IPv6 packet that came in a burst, before the reader could take the previous one
+* Fix: `OpenThread::rx` also received what OpenThread handles itself: MLE, packets for its own sockets, the echo requests it answers
+* New: `msg-bufs-*` features (from `openthread-sys`) for the size of OpenThread's message pool (128 buffers without one, as before)
 
 ## [0.5.0] - 2026-11-27
 * Breaking: the `mbedtls-rs-sys` feature uses mbedtls-rs-sys v0.4

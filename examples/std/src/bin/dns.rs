@@ -33,7 +33,6 @@ use static_cell::{ConstStaticCell, StaticCell};
 // Linked for its `utoa`/`strtoul` C symbols, which OpenThread's C references.
 use tinyrlibc as _;
 
-const UDP_SOCKETS_BUF: usize = 1280;
 const UDP_MAX_SOCKETS: usize = 2;
 
 const DEFAULT_SERIAL: &str = "/dev/ttyACM0";
@@ -78,8 +77,7 @@ async fn main_task(spawner: Spawner) {
     rng.fill_bytes(&mut ieee_eui64);
 
     static OT_RESOURCES: StaticCell<OtResources> = StaticCell::new();
-    static OT_UDP_RESOURCES: StaticCell<OtUdpResources<UDP_MAX_SOCKETS, UDP_SOCKETS_BUF>> =
-        StaticCell::new();
+    static OT_UDP_RESOURCES: StaticCell<OtUdpResources<UDP_MAX_SOCKETS>> = StaticCell::new();
     static OT_SETTINGS_BUF: StaticCell<[u8; 1024]> = StaticCell::new();
     static OT_SETTINGS: StaticCell<SimpleRamSettings> = StaticCell::new();
 

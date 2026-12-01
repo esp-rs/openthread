@@ -82,8 +82,7 @@ async fn main(spawner: Spawner) {
     rng.fill_bytes(&mut ieee_eui64);
 
     let ot_resources = mk_static!(OtResources, OtResources::new());
-    let ot_udp_resources =
-        mk_static!(OtUdpResources<UDP_MAX_SOCKETS, UDP_SOCKETS_BUF>, OtUdpResources::new());
+    let ot_udp_resources = mk_static!(OtUdpResources<UDP_MAX_SOCKETS>, OtUdpResources::new());
     let ot_settings_buf = mk_static!([u8; 1024], [0; 1024]);
 
     let ot_settings = mk_static!(SimpleRamSettings, SimpleRamSettings::new(ot_settings_buf));

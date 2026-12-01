@@ -77,6 +77,19 @@ heap-int-16384 = ["openthread-sys/heap-int-16384"]
 heap-int-32768 = ["openthread-sys/heap-int-32768"]
 heap-int-49152 = ["openthread-sys/heap-int-49152"]
 heap-int-65528 = ["openthread-sys/heap-int-65528"]
+# Message pool size (see `openthread-sys`): how many message buffers (128 bytes
+# each on 32-bit targets) OpenThread keeps all its messages in. 128 without any
+# of these features; any other size forces an on-the-fly OpenThread rebuild. The
+# largest active size wins.
+msg-bufs-32 = ["openthread-sys/msg-bufs-32"]
+msg-bufs-48 = ["openthread-sys/msg-bufs-48"]
+msg-bufs-64 = ["openthread-sys/msg-bufs-64"]
+msg-bufs-96 = ["openthread-sys/msg-bufs-96"]
+msg-bufs-128 = ["openthread-sys/msg-bufs-128"]
+msg-bufs-192 = ["openthread-sys/msg-bufs-192"]
+msg-bufs-256 = ["openthread-sys/msg-bufs-256"]
+msg-bufs-384 = ["openthread-sys/msg-bufs-384"]
+msg-bufs-512 = ["openthread-sys/msg-bufs-512"]
 defmt = ["dep:defmt", "heapless/defmt", "embassy-time/defmt", "openthread-driver/defmt"]
 force-generate-bindings = ["openthread-sys/force-generate-bindings"]
 force-esp-riscv-gcc = ["openthread-sys/force-esp-riscv-gcc"]
