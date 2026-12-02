@@ -84,7 +84,7 @@ async fn main(spawner: Spawner) {
     let peripherals = esp_hal::init(esp_hal::Config::default());
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     // OpenThread requires a cryptographically secure RNG; the TRNG is only
     // truly random while its entropy source (RNG + SAR ADC) stays enabled
@@ -103,7 +103,7 @@ async fn main(spawner: Spawner) {
 
     let ot_settings = mk_static!(SimpleRamSettings, SimpleRamSettings::new(ot_settings_buf));
 
-    let mut radio = EspRadio::new(Ieee802154::new(peripherals.IEEE802154));
+    let mut radio = EspRadio::new(Ieee802154::new(peripherals.IEEE802154).unwrap());
     let radio_caps = radio.init().await.unwrap();
 
     // No SRP resources are needed: this example is a pure DNS *client*. We still
