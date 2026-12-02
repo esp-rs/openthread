@@ -79,13 +79,20 @@ name = "dns"
 #required-features=["dns-client"]
 harness = false
 
-#[patch.crates-io]
-#esp-hal = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
-#esp-rtos = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
-#esp-radio = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
-#esp-println = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
-#esp-backtrace = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
-#esp-alloc = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
-#esp-storage = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
-#esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
-#esp-metadata-generated = { git = "https://github.com/esp-rs/esp-hal", rev = "0fed45c84c0723ed4e0b7d19c7f3078ed79090c6" }
+# TEMPORARY: esp-hal from a pinned commit of its `main` branch, for the sleep
+# API of the 802.15.4 driver of `esp-radio`, until its release
+[patch.crates-io]
+esp-hal = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-rtos = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-alloc = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-backtrace = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-println = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-radio = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-radio-rtos-driver = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-bootloader-esp-idf = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-metadata-generated = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-phy = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-sync = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-rom-sys = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-hal-procmacros = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }
+esp-riscv-rt = { git = "https://github.com/esp-rs/esp-hal", rev = "b09d2c9d4749772da81b290f2fc3a3ee03002fe2" }

@@ -21,6 +21,8 @@ pub struct EspRadio<'a> {
     power: i8,
     cca_threshold: i8,
     rx_queue_size: usize,
+    modem_sleep: bool,
+    asleep: bool,
 }
 
 impl<'a> EspRadio<'a> {
@@ -55,6 +57,8 @@ impl<'a> EspRadio<'a> {
             power: Self::DEFAULT_TX_POWER,
             cca_threshold: Self::DEFAULT_CCA_THRESHOLD,
             rx_queue_size: Self::DEFAULT_RX_QUEUE_SIZE,
+            modem_sleep: false,
+            asleep: false,
         };
 
         this.driver.set_rx_available_callback_fn(Self::rx_callback);
@@ -82,6 +86,19 @@ impl<'a> EspRadio<'a> {
         self
     }
 
+    /// Give the PHY back while the radio sleeps, so that the RF is closed unless
+    /// another radio (BLE) still uses it. Off by default, as in `esp-radio` and
+    /// ESP-IDF: the RF then stays on while the radio sleeps.
+    ///
+    /// While asleep with this option, the radio is not a source of true random
+    /// numbers.
+    #[must_use]
+    pub fn with_modem_sleep(mut self, modem_sleep: bool) -> Self {
+        self.modem_sleep = modem_sleep;
+        self.update_driver_config();
+        self
+    }
+
     fn update_driver_config(&mut self) {
         let config = &self.config;
 
@@ -94,6 +111,7 @@ impl<'a> EspRadio<'a> {
             promiscuous: config.promiscuous,
             coordinator: false,
             rx_when_idle: !config.auto_sleep,
+            modem_sleep: self.modem_sleep,
             txpower: self.power,
             channel: self.channel,
             cca_threshold: self.cca_threshold,
@@ -182,19 +200,19 @@ impl Radio for EspRadio<'_> {
     async fn set_receive(&mut self, channel: u8) -> Result<(), Self::Error> {
         self.set_op_params(channel, self.power, self.cca_threshold);
 
+        self.asleep = false;
         self.driver.start_receive();
 
         Ok(())
     }
 
     async fn set_sleep(&mut self) -> Result<(), Self::Error> {
-        // TODO: Upstream in `esp-radio` a `stop_receive` counterpart to the existing `start_receive`
-        // and call it here.
-        //
-        // Until that gap is closed: the receiver stays on while OpenThread believes this node is asleep,
-        // so a sleepy end device neither saves the power it parked for, nor genuinely misses the traffic
-        // the stack assumes it missed (see `docs/radio-contract.md`, C6) - frames keep accumulating in
-        // the driver queue and are delivered late on the next `next_event`.
+        // The receiver goes off, so frames sent to a sleeping node are
+        // genuinely missed, as the radio contract requires; frames already
+        // in the driver queue were received while awake and remain deliverable.
+        self.driver.sleep();
+        self.asleep = true;
+
         Ok(())
     }
 
@@ -286,9 +304,11 @@ impl Radio for EspRadio<'_> {
 
         // Idempotent: `set_receive` has normally armed the driver already, but
         // `esp-radio` does not return to receiving after a transmit, and a
-        // cancelled `transmit` cannot re-arm it. This never wakes a sleeping
-        // receiver, as `set_sleep` cannot stop it (yet).
-        self.driver.start_receive();
+        // cancelled `transmit` cannot re-arm it. Not while asleep, as it would
+        // wake the radio.
+        if !self.asleep {
+            self.driver.start_receive();
+        }
 
         let raw = loop {
             if let Some(frame) = self.driver.raw_received() {

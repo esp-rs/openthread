@@ -43,6 +43,7 @@
 
 use embassy_executor::Spawner;
 
+use esp_hal::flash::Flash;
 use esp_hal::rng::{Trng, TrngSource};
 use esp_hal::timer::timg::TimerGroup;
 use esp_hal::usb::usb_serial_jtag::{UsbSerialJtag, UsbSerialJtagRx, UsbSerialJtagTx};
@@ -92,10 +93,10 @@ async fn main(spawner: Spawner) {
 
     esp_println::logger::init_logger_from_env();
 
-    let peripherals = esp_hal::init(esp_hal::Config::default());
+    let mut peripherals = esp_hal::init(esp_hal::Config::default());
 
     let timg0 = TimerGroup::new(peripherals.TIMG0);
-    esp_rtos::start(timg0.timer0, peripherals.FROM_CPU_INTR0);
+    esp_rtos::start(timg0.timer0);
 
     // The chip's factory base MAC, expanded to an EUI-64 the standard way
     // (OUI half ++ FF:FE ++ device half): unique per chip, stable across
@@ -117,30 +118,41 @@ async fn main(spawner: Spawner) {
     // The settings image lives at the start of the NVS partition - present in
     // the (default) partition table `espflash` writes. A board without one
     // panics here, onto the console where the failing test's log tail is.
-    let mut flash = FlashStorage::new(peripherals.FLASH);
     let pt_buf = mk_static!([u8; PARTITION_TABLE_MAX_LEN], [0; PARTITION_TABLE_MAX_LEN]);
-    let nvs_offset = read_partition_table(&mut flash, pt_buf)
-        .unwrap()
-        .find_partition(PartitionType::Data(DataPartitionSubType::Nvs))
-        .unwrap()
-        .unwrap()
-        .offset();
+    let nvs_offset = read_partition_table(
+        &mut Flash::new(peripherals.FLASH.reborrow(), Default::default()).unwrap(),
+        pt_buf,
+    )
+    .unwrap()
+    .find_partition(PartitionType::Data(DataPartitionSubType::Nvs))
+    .unwrap()
+    .unwrap()
+    .offset();
+
+    let flash = FlashStorage::new(peripherals.FLASH);
 
     let ot_settings = mk_static!(
         FlashSettings,
         FlashSettings::new(flash, nvs_offset, ot_settings_buf)
     );
 
-    let mut radio = EspRadio::new(Ieee802154::new(peripherals.IEEE802154));
+    let mut radio = EspRadio::new(Ieee802154::new(peripherals.IEEE802154).unwrap());
     let radio_caps = radio.init().await.unwrap();
 
     let ot = OpenThread::new(ieee_eui64, &radio_caps, rng, ot_settings, ot_resources).unwrap();
 
     spawner.spawn(run_ot(ot.clone(), radio).unwrap());
 
-    let (console_rx, console_tx) = UsbSerialJtag::new(peripherals.USB_DEVICE)
-        .into_async()
-        .split();
+    // The D+ and D- pins of the chip's USB PHY.
+    #[cfg(feature = "esp32c6")]
+    let (dp, dm) = (peripherals.GPIO13, peripherals.GPIO12);
+    #[cfg(feature = "esp32h2")]
+    let (dp, dm) = (peripherals.GPIO27, peripherals.GPIO26);
+    let (console_rx, console_tx) =
+        UsbSerialJtag::new(peripherals.USB_DEVICE, dp, dm, Default::default())
+            .unwrap()
+            .into_async()
+            .split();
 
     spawner.spawn(run_console_out(console_tx).unwrap());
 
@@ -161,8 +173,11 @@ async fn run_cli(ot: OpenThread<'static>, mut console_rx: ConsoleRx) -> ! {
     let mut buf = [0; 64];
 
     loop {
-        // Irrefutable: the USB-Serial-JTAG read cannot fail.
-        let Ok(len) = console_rx.read(&mut buf).await;
+        // Without a receive timeout (the default), the USB-Serial-JTAG read
+        // does not fail.
+        let Ok(len) = Read::read(&mut console_rx, &mut buf).await else {
+            continue;
+        };
 
         for byte in &buf[..len] {
             if reader.push(*byte) {
@@ -220,8 +235,8 @@ async fn run_console_out(mut console_tx: ConsoleTx) -> ! {
         // No await between taking the bytes and claiming them - see `tx_begin`.
         console::tx_begin();
 
-        let _ = console_tx.write_all(&buf[..len]).await;
-        let _ = console_tx.flush().await;
+        let _ = Write::write_all(&mut console_tx, &buf[..len]).await;
+        let _ = Write::flush(&mut console_tx).await;
 
         console::tx_end();
     }

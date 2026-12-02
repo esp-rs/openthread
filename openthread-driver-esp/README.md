@@ -25,4 +25,5 @@ The `log` and `defmt` features select how the driver logs.
 
 Notes:
 - `esp-radio` does not say why a transmission failed, so every failure is reported to OpenThread as a channel access failure, never as a missing ACK.
-- `esp-radio` has no source match table, and cannot stop the receiver, so the source match configuration and `set_sleep` are ignored.
+- `esp-radio` has no source match table, so the source match configuration is ignored.
+- `set_sleep` stops the receiver, but the RF stays on unless `EspRadio::with_modem_sleep` is set.

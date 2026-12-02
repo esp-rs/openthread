@@ -224,7 +224,7 @@ The crate mirrors this split literally in `OpenThread::run_radio`.
 | Driver | MAC | Ob.1 (tx=full seq) | Ob.2 (rx continuity) | Ob.4 (auto-RX) | Ob.5 (`set_sleep` drops) |
 | --- | --- | --- | --- | --- | --- |
 | `NrfRadio` (`openthread-driver-nrf`, over `nrf-802154`) | driver IRQ layer | yes | yes (IRQ queue) | yes (`rx_when_idle`) | yes; C9 (CSL): yes |
-| `EspRadio` | esp-radio HW/blob | yes | yes (driver queue) | yes | no: `set_sleep` is a no-op until `esp-radio` can stop the receiver |
+| `EspRadio` | esp-radio HW/blob | yes | yes (driver queue) | yes | yes |
 | `SpinelRadio` | RCP firmware | yes | yes (`rx_queue`) | yes (RCP) | yes (`MAC_RAW_STREAM_ENABLED` off) |
 | `SimRadio`/`VtRadio` + `MacRadio` (tests) | software (fine: no real deadlines) | via wrapper | via parking queue | runner (done) | yes (flush-on-wake) |
 
