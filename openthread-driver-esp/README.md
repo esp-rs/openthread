@@ -14,7 +14,7 @@ Then hand the radio to `OpenThread`:
 use esp_radio::ieee802154::Ieee802154;
 use openthread_driver_esp::EspRadio;
 
-let mut radio = EspRadio::new(Ieee802154::new(peripherals.IEEE802154));
+let mut radio = EspRadio::new(Ieee802154::new(peripherals.IEEE802154)?);
 let radio_caps = radio.init().await?;
 
 // ... `OpenThread::new` with `radio_caps`, then:
