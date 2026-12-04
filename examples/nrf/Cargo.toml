@@ -26,6 +26,9 @@ overflow-checks = false
 default = ["nrf52840"]
 
 force-generate-bindings = ["openthread/force-generate-bindings"]
+# The CoAP example. It builds OpenThread from source, as the prebuilt libraries
+# have no CoAP.
+coap = ["openthread/coap-observe"]
 
 nrf52840 = [
     "nrf-802154/nrf52840",
@@ -72,6 +75,12 @@ harness = false
 name = "srp"
 path = "src/bin/srp.rs"
 harness = false
+
+[[bin]]
+name = "coap_server"
+path = "src/bin/coap_server.rs"
+harness = false
+required-features = ["coap"]
 
 # The BLE coexistence example is nRF52840-only for now: it pins a prebuilt
 # SoftDevice Controller variant and a `trouble-host` configuration that have
