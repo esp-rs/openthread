@@ -210,16 +210,12 @@ fn coap_observe_cli() {
 
     client.wait_line("CANCELLED", Duration::from_secs(10));
 
-    // Let the deregistration arrive
-    std::thread::sleep(Duration::from_secs(2));
+    // The deregistration: a GET with the Observe option 1
+    server.wait_output("GET OBS=1", Duration::from_secs(10));
 
-    // The CLI prints what happened since its last command before the output of this one
+    // The CLI prints the notification while it runs the command, if it still has a subscriber
     let output = server.cmd("coap set fourth", CMD);
 
-    assert!(
-        output.iter().any(|line| line.contains("GET OBS=1")),
-        "no deregistration: {output:?}"
-    );
     assert!(
         !output
             .iter()

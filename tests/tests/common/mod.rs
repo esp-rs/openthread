@@ -206,6 +206,29 @@ impl CliNode {
             std::thread::sleep(Duration::from_millis(500));
         }
     }
+
+    /// Poll with `state` until the node prints a line containing `text`, or panic after
+    /// `timeout`. For lines that the CLI prints on its own, between commands.
+    #[allow(dead_code)]
+    pub fn wait_output(&mut self, text: &str, timeout: Duration) {
+        let deadline = Instant::now() + timeout;
+
+        loop {
+            let output = self.cmd("state", Duration::from_secs(10));
+
+            if output.iter().any(|line| line.contains(text)) {
+                break;
+            }
+
+            assert!(
+                Instant::now() < deadline,
+                "node {}: timed out waiting for {text:?} (last: {output:?})",
+                self.node_id
+            );
+
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
 }
 
 impl Drop for CliNode {
