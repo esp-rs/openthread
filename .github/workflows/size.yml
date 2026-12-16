@@ -33,8 +33,6 @@ env:
   CARGO_TERM_COLOR: always
   # Growth above this many percent is marked in the report and annotated on the run
   SIZE_WARN_PERCENT: "0.2"
-  # The examples measured, present in `examples/<family>` of every family
-  SIZE_EXAMPLES: basic_enet basic_udp dns srp
 
 jobs:
   size:
@@ -44,10 +42,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # [family, examples feature, target, chip label]
+        # [family, examples feature, target, chip label, examples measured]
+        # `dns` has no nRF version
         mcu:
-          - [esp, esp32c6, riscv32imac-unknown-none-elf, esp32c6]
-          - [esp, esp32h2, riscv32imac-unknown-none-elf, esp32h2]
+          - [esp, esp32c6, riscv32imac-unknown-none-elf, esp32c6, basic_enet basic_udp dns srp]
+          - [esp, esp32h2, riscv32imac-unknown-none-elf, esp32h2, basic_enet basic_udp dns srp]
+          - [nrf, nrf52840, thumbv7em-none-eabi, nrf52840, basic_enet basic_udp srp]
+    env:
+      SIZE_EXAMPLES: ${{ matrix.mcu[4] }}
 
     steps:
       - uses: actions/checkout@v4
@@ -88,6 +90,13 @@ jobs:
           echo "${LIBCLANG_PATH}/../bin:$PATH" >> "$GITHUB_PATH"
           echo "LIBCLANG_PATH=${LIBCLANG_PATH}" >> "$GITHUB_ENV"
           echo "CLANG_PATH=${CLANG_PATH}" >> "$GITHUB_ENV"
+
+      # As in `ci.yml`: `nrf-802154-sys` runs bindgen, which loads the newest libclang on
+      # the runner, but takes the builtin headers from the default `clang`. When the two
+      # versions differ, `<stdint.h>` comes out empty.
+      - name: Match libclang to the default clang
+        if: matrix.mcu[0] == 'nrf'
+        run: echo "LIBCLANG_PATH=$(dirname "$(readlink -f "$(command -v clang)")")/../lib" >> "$GITHUB_ENV"
 
       - name: Install elfsize
         run: cargo install elfsize
