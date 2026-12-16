@@ -70,11 +70,13 @@ jobs:
         run: rustup target add ${{ matrix.mcu[2] }}
 
       - name: Detect host target triple
+        if: matrix.mcu[0] == 'esp'
         run: |
           export HOST_TARGET=$(rustup show | grep "Default host" | sed -e 's/.* //')
           echo "HOST_TARGET=$HOST_TARGET" >> $GITHUB_ENV
 
       - name: Install espup
+        if: matrix.mcu[0] == 'esp'
         run: |
           curl -LO https://github.com/esp-rs/espup/releases/latest/download/espup-${{ env.HOST_TARGET }}.zip
           unzip -o espup-${{ env.HOST_TARGET }}.zip -d "$HOME/.cargo/bin"
