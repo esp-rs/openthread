@@ -37,7 +37,7 @@ coap = ["openthread/coap-observe"]
 
 [dependencies]
 embassy-executor = "0.10"
-embassy-sync = "0.8"
+embassy-sync = "0.9"
 embassy-futures = "0.1"
 embassy-time = "0.5"
 embassy-net = { version = "0.9", features = ["proto-ipv6", "medium-ip", "udp", "log"] }

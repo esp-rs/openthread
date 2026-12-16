@@ -90,7 +90,7 @@ openthread = { path = "../openthread", default-features = false, features = [
     # the `cli-tcp*` expect tests.
     "tcp",
 ] }
-embassy-sync = "0.8"
+embassy-sync = "0.9"
 # `tcp_node` uses the sockets through these traits
 embedded-io-async = "0.7"
 

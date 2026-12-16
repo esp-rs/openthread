@@ -1,7 +1,6 @@
 //! The storage of OpenThread's settings: the `Settings` trait and its error type (from
 //! `openthread-driver`), and `RamSettings`.
 
-use core::cell::RefCell;
 use core::task::{Context, Poll};
 
 use embassy_sync::blocking_mutex::raw::RawMutex;
@@ -441,7 +440,7 @@ impl<'a> RamSetting<'a> {
 
 /// A shared `RamSettings` instance with interior mutability
 /// that can be shared between `openthread` and user code
-pub struct SharedRamSettings<'a, M, T>(Mutex<M, RefCell<RamSettings<'a, T>>>);
+pub struct SharedRamSettings<'a, M, T>(Mutex<M, RamSettings<'a, T>>);
 
 impl<'a, M, T> SharedRamSettings<'a, M, T>
 where
@@ -453,7 +452,7 @@ where
     /// # Arguments
     /// - `settings`: The `RamSettings` instance to share
     pub const fn new(settings: RamSettings<'a, T>) -> Self {
-        Self(Mutex::new(RefCell::new(settings)))
+        Self(Mutex::new(settings))
     }
 
     /// Get access to the `RamSettings` instance
@@ -461,7 +460,7 @@ where
     where
         F: FnMut(&mut RamSettings<'a, T>) -> R,
     {
-        self.0.lock(|settings| f(&mut *settings.borrow_mut()))
+        self.0.lock(|settings| f(settings))
     }
 
     /// Poll for changes in the settings
@@ -476,8 +475,7 @@ where
     T: FnMut(RamSettingsChange) -> bool,
 {
     fn init(&mut self, sensitive_keys: &[u16]) {
-        self.0
-            .lock(|settings| settings.borrow_mut().init(sensitive_keys))
+        self.0.lock(|settings| settings.init(sensitive_keys))
     }
 
     fn get(
@@ -486,32 +484,28 @@ where
         index: usize,
         buf: &mut [u8],
     ) -> Result<Option<usize>, SettingsError> {
-        self.0
-            .lock(|settings| settings.borrow_mut().get(key, index, buf))
+        self.0.lock(|settings| settings.get(key, index, buf))
     }
 
     fn add(&mut self, key: u16, value: &[u8]) -> Result<(), SettingsError> {
-        self.0
-            .lock(|settings| settings.borrow_mut().add(key, value))
+        self.0.lock(|settings| settings.add(key, value))
     }
 
     fn remove(&mut self, key: u16, index: Option<usize>) -> Result<bool, SettingsError> {
-        self.0
-            .lock(|settings| settings.borrow_mut().remove(key, index))
+        self.0.lock(|settings| settings.remove(key, index))
     }
 
     fn set(&mut self, key: u16, value: &[u8]) -> Result<(), SettingsError> {
-        self.0
-            .lock(|settings| settings.borrow_mut().set(key, value))
+        self.0.lock(|settings| settings.set(key, value))
     }
 
     fn clear(&mut self) -> Result<(), SettingsError> {
-        self.0.lock(|settings| settings.borrow_mut().clear());
+        self.0.lock(|settings| settings.clear());
 
         Ok(())
     }
 
     fn deinit(&mut self) {
-        self.0.lock(|settings| settings.borrow_mut().deinit());
+        self.0.lock(|settings| settings.deinit());
     }
 }

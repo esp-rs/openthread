@@ -1,6 +1,6 @@
 //! An internal module that does the plumbing from the OpenThread C "Platform" API callbacks to Rust
 
-use core::cell::{Cell, UnsafeCell};
+use core::cell::UnsafeCell;
 use core::ffi::{c_char, CStr};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -24,7 +24,7 @@ pub(crate) struct SyncUnsafeCell<T>(pub UnsafeCell<T>);
 unsafe impl<T> Sync for SyncUnsafeCell<T> {}
 
 /// A global reference counter for OpenThread instances
-pub(crate) static OT_REFCNT: Mutex<CriticalSectionRawMutex, Cell<usize>> = Mutex::new(Cell::new(0));
+pub(crate) static OT_REFCNT: Mutex<CriticalSectionRawMutex, usize> = Mutex::new(0);
 
 /// A static, mutable global state that allows OpenThnread to call us back via its `otPlat*` functions
 /// Look at `OtActiveState` and `OpenThread` for more information as to when this variable is set and unset
@@ -441,16 +441,16 @@ extern "C" fn otPlatRadioClearSrcMatchExtEntries(instance: *const otInstance) {
 // The exact minimal surface the upstream simulation platform provides -
 // a mode flag, plus no-op acknowledgments of the channel/power hints and of the received-frame extension hook.
 
-static DIAG_MODE: Mutex<CriticalSectionRawMutex, Cell<bool>> = Mutex::new(Cell::new(false));
+static DIAG_MODE: Mutex<CriticalSectionRawMutex, bool> = Mutex::new(false);
 
 #[no_mangle]
 extern "C" fn otPlatDiagModeSet(mode: bool) {
-    DIAG_MODE.lock(|mode_cell| mode_cell.set(mode));
+    DIAG_MODE.lock(|diag_mode| *diag_mode = mode);
 }
 
 #[no_mangle]
 extern "C" fn otPlatDiagModeGet() -> bool {
-    DIAG_MODE.lock(|mode_cell| mode_cell.get())
+    DIAG_MODE.lock(|diag_mode| *diag_mode)
 }
 
 #[no_mangle]

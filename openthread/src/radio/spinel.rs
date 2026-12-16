@@ -70,8 +70,6 @@
 use core::future::Future;
 use core::mem::MaybeUninit;
 
-use core::cell::Cell;
-
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_sync::blocking_mutex::Mutex;
 use embassy_time::{Duration, Instant, Timer};
@@ -275,8 +273,7 @@ const SPINEL_RADIO_CAPS: Capabilities = Capabilities::ACK_TIMEOUT
 /// last measured (`PROP_RCP_TIMESTAMP`); `None` until measured, or if the RCP
 /// cannot tell its time. Process-wide, as the radio clock it serves is a plain
 /// function (see the module docs).
-static RCP_TIME_OFFSET: Mutex<CriticalSectionRawMutex, Cell<Option<i64>>> =
-    Mutex::new(Cell::new(None));
+static RCP_TIME_OFFSET: Mutex<CriticalSectionRawMutex, Option<i64>> = Mutex::new(None);
 
 // ---------------------------------------------------------------------------
 // SpinelTransport: the user-provided *frame* pipe to the RCP.
@@ -579,7 +576,7 @@ where
             Ok(Some(remote)) => {
                 let local = (sent.as_micros() + received.as_micros()) / 2;
 
-                RCP_TIME_OFFSET.lock(|offset| offset.set(Some(remote as i64 - local as i64)));
+                RCP_TIME_OFFSET.lock(|offset| *offset = Some(remote as i64 - local as i64));
             }
             _ => debug!("RCP: could not read its clock"),
         }
@@ -1942,7 +1939,7 @@ fn tx_status_error(status: u32) -> RadioErrorKind {
 
 /// The RCP time offset, if measured.
 fn rcp_time_offset() -> Option<i64> {
-    RCP_TIME_OFFSET.lock(Cell::get)
+    RCP_TIME_OFFSET.lock(|offset| *offset)
 }
 
 /// The radio clock: the RCP's clock, as estimated from the host clock.

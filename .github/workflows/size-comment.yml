@@ -28,11 +28,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
-          # Look the pull request up by the commit the reports were built from, rather
-          # than trusting anything in the artifacts. Nothing is found when the pull
+          # Look the pull request up by the branch and the commit the reports were built
+          # from, rather than trusting anything in the artifacts. By branch, as a commit's
+          # `pulls` lists no pull request from a fork. Nothing is found when the pull
           # request got another push meanwhile; that run will report instead.
-          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/pulls" \
+          pr=$(gh api -X GET "repos/$GITHUB_REPOSITORY/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
             --jq "[.[] | select(.head.sha == \"$HEAD_SHA\")][0] | \"\(.number) \(.base.sha)\"")
           if [ -z "$pr" ] || [ "$pr" = "null null" ]; then
             echo "No open pull request has $HEAD_SHA as its head; nothing to comment on"

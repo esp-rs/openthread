@@ -22,7 +22,6 @@
 //! All integers little-endian. Anything that does not parse - erased flash,
 //! a bad checksum from a torn write - reads as an empty store.
 
-use core::cell::RefCell;
 use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use embassy_futures::select::select;
@@ -64,7 +63,7 @@ const IMG_LEN: usize = (HDR_LEN + PAYLOAD_MAX).next_multiple_of(WRITE_SIZE);
 /// synchronously by OpenThread) and [`run`] (the persist task).
 pub struct FlashSettingsState {
     /// The RAM working copy.
-    ram: Mutex<CriticalSectionRawMutex, RefCell<Option<SimpleRamSettings<'static>>>>,
+    ram: Mutex<CriticalSectionRawMutex, Option<SimpleRamSettings<'static>>>,
     /// Bumped on every mutation; what the persist task owes to flash.
     dirty_gen: AtomicU32,
     /// The last generation fully written to flash.
@@ -83,7 +82,7 @@ impl FlashSettingsState {
     /// Create the state; `run` and `FlashSettings::new` bring it to life.
     pub const fn new() -> Self {
         Self {
-            ram: Mutex::new(RefCell::new(None)),
+            ram: Mutex::new(None),
             dirty_gen: AtomicU32::new(0),
             persisted_gen: AtomicU32::new(0),
             dirty: Signal::new(),
@@ -94,10 +93,7 @@ impl FlashSettingsState {
     }
 
     fn with_ram<R>(&self, f: impl FnOnce(&mut SimpleRamSettings<'static>) -> R) -> R {
-        self.ram.lock(|ram| {
-            let mut ram = ram.borrow_mut();
-            f(ram.as_mut().unwrap())
-        })
+        self.ram.lock(|ram| f(ram.as_mut().unwrap()))
     }
 
     fn mark_dirty(&self) {
@@ -138,7 +134,7 @@ impl FlashSettings {
         let mut ram = SimpleRamSettings::new(ram_buf);
         load(&mut ram, flash, offset);
 
-        state.ram.lock(|cell| *cell.borrow_mut() = Some(ram));
+        state.ram.lock(|slot| *slot = Some(ram));
 
         Self { state }
     }
