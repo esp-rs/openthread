@@ -251,10 +251,10 @@ impl<'a> OpenThread<'a> {
     /// number of live handles and makes the final `Drop` underflow.
     fn acquire() -> Result<(), OtError> {
         let acquired = OT_REFCNT.lock(|refcnt| {
-            let acquired = refcnt.get() == 0;
+            let acquired = *refcnt == 0;
 
             if acquired {
-                refcnt.set(1);
+                *refcnt = 1;
             }
 
             acquired
@@ -2258,7 +2258,7 @@ impl<'a> OpenThread<'a> {
 
 impl Drop for OpenThread<'_> {
     fn drop(&mut self) {
-        if OT_REFCNT.lock(|refcnt| refcnt.get()) == 1 {
+        if OT_REFCNT.lock(|refcnt| *refcnt) == 1 {
             // We are the last clone of `OpenThread` so we should finalize the OpenThread instance
 
             let mut ot = self.activate();
@@ -2269,14 +2269,14 @@ impl Drop for OpenThread<'_> {
         }
 
         // Decrement the reference count
-        OT_REFCNT.lock(|refcnt| refcnt.set(refcnt.get() - 1));
+        OT_REFCNT.lock(|refcnt| *refcnt -= 1);
     }
 }
 
 impl Clone for OpenThread<'_> {
     fn clone(&self) -> Self {
         // Increment the reference count
-        OT_REFCNT.lock(|refcnt| refcnt.set(refcnt.get() + 1));
+        OT_REFCNT.lock(|refcnt| *refcnt += 1);
 
         Self {
             state: self.state,

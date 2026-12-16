@@ -49,7 +49,7 @@ force-generate-bindings = ["openthread/force-generate-bindings"]
 
 [dependencies]
 embassy-executor = "0.10"
-embassy-sync = "0.8"
+embassy-sync = "0.9"
 embassy-futures = "0.1"
 embassy-time = "0.5"
 esp-hal = { version = "~1.3", features = ["log-04", "unstable", "exception-handler"] }

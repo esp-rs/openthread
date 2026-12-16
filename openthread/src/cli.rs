@@ -2,7 +2,6 @@
 //!
 //! The CLI is the standard control surface of OpenThread test binaries too.
 
-use core::cell::Cell;
 use core::ffi::{c_char, c_void};
 
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
@@ -19,8 +18,7 @@ const INPUT_MAX: usize = 640;
 
 /// The CLI output sink registered via [`OpenThread::cli_init`].
 #[allow(clippy::type_complexity)]
-static OUTPUT: Mutex<CriticalSectionRawMutex, Cell<Option<fn(&[u8])>>> =
-    Mutex::new(Cell::new(None));
+static OUTPUT: Mutex<CriticalSectionRawMutex, Option<fn(&[u8])>> = Mutex::new(None);
 
 impl OpenThread<'_> {
     /// Initialize the C CLI on this OpenThread instance.
@@ -33,7 +31,7 @@ impl OpenThread<'_> {
         let mut ot = self.activate();
         let state = ot.state();
 
-        OUTPUT.lock(|cell| cell.set(Some(output)));
+        OUTPUT.lock(|sink| *sink = Some(output));
 
         unsafe { otr_cli_init(state.ot.instance, core::ptr::null_mut()) }
     }
@@ -67,7 +65,7 @@ impl OpenThread<'_> {
 /// chunk of CLI output.
 #[no_mangle]
 extern "C" fn otr_cli_output(_context: *mut c_void, output: *const c_char, len: usize) {
-    let sink = OUTPUT.lock(|cell| cell.get());
+    let sink = OUTPUT.lock(|sink| *sink);
 
     if let Some(sink) = sink {
         let output = unsafe { core::slice::from_raw_parts(output.cast::<u8>(), len) };
